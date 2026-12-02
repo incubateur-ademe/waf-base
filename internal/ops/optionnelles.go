@@ -33,7 +33,7 @@ const (
 // Remplacés par les tests : le vrai passage des certificats écrit sur Scalingo.
 var (
 	certsQuotidien = certs.Quotidien
-	ghAudit        = ghaudit.Audit
+	ghAudit        = ghaudit.AuditDepots
 	cfAudit        = cloudflare.Audit
 )
 
@@ -103,7 +103,15 @@ func Taches(cfg Config, d Deps) (ts []Tache, absentes []string) {
 		{TacheCertificats, PeriodeCertificats, relanceCertificats, delaiCertificats, cfg.Opt.Certs != nil, func(ctx context.Context) (Rapport, error) {
 			return CopieCertificats(ctx, cfg, d, !cfg.Opt.CertsPoussee)
 		}},
-		{TacheGitHub, PeriodeAudit, 0, delaiGitHub, cfg.Opt.GitHub != nil, func(ctx context.Context) (Rapport, error) { return GitHub(ctx, cfg, d) }},
+		{TacheGitHub, PeriodeAudit, 0, delaiGitHub, cfg.Opt.GitHub != nil, func(ctx context.Context) (Rapport, error) {
+			r, depots, err := gitHub(ctx, cfg, d)
+			if err == nil && ctx.Err() == nil {
+				if werr := writeDepots(cfg.State, d.Now(), depots); werr != nil {
+					r.Notes = append(r.Notes, fmt.Sprintf("%s non écrit : %v", depotsFile, werr))
+				}
+			}
+			return r, err
+		}},
 		{TacheCloudflare, PeriodeAudit, 0, delaiCloudflare, cfg.Opt.CloudflareToken != "" && d.Cloudflare != nil, func(ctx context.Context) (Rapport, error) { return Cloudflare(ctx, cfg, d) }},
 	} {
 		if _, ko := cfg.Opt.Erreurs[t.nom]; ko {
@@ -205,22 +213,27 @@ func CopieCertificats(ctx context.Context, cfg Config, d Deps, aBlanc bool) (Rap
 // GitHub est l'audit horaire du lot 6 sur les repos des apps live des stages
 // traités. Il ne fait que lire.
 func GitHub(ctx context.Context, cfg Config, d Deps) (Rapport, error) {
+	r, _, err := gitHub(ctx, cfg, d)
+	return r, err
+}
+
+func gitHub(ctx context.Context, cfg Config, d Deps) (Rapport, map[string]ghaudit.Depot, error) {
 	var r Rapport
 	if cfg.Opt.GitHub == nil {
-		return r, fmt.Errorf("audit GitHub non configuré")
+		return r, nil, fmt.Errorf("audit GitHub non configuré")
 	}
 	var pre Rapport
 	inv, err := loadInventory(ctx, cfg, d.Now(), &pre)
 	r.Notes = append(append(r.Notes, pre.Notes...), pre.Ecarts...)
 	if err != nil {
-		return r, err
+		return r, nil, err
 	}
 	apps := liveDesStages(inv, cfg)
 	r.Apps = len(apps)
-	ecarts, notes, err := ghAudit(ctx, *cfg.Opt.GitHub, apps)
+	ecarts, notes, depots, err := ghAudit(ctx, *cfg.Opt.GitHub, apps)
 	r.Ecarts = append(r.Ecarts, ecarts...)
 	r.Notes = append(r.Notes, notes...)
-	return r, err
+	return r, depots, err
 }
 
 // Cloudflare est l'audit horaire du lot 5 : règle waf-edge-<app> des apps

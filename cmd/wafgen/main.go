@@ -23,9 +23,10 @@ const usage = `wafgen <commande> [--etc /etc/waf]
   run        rendu depuis les variables ops, lancement de Caddy, contrôles de démarrage
   rev        empreinte de waf/ (Dockerfile exclu), comme run et l'audit la calculent
   provision  aligne les apps WAF de Coolify sur l'inventaire (plan seul sans --apply)
-  ops        waf-ops : contrôle des 5 minutes et pulse en boucle, ou un passage (ops controle)
+  ops        waf-ops : contrôle des 5 minutes et pulse en boucle, ou un passage (ops controle) ;
+             page de statut par ops status
 
-Prévus aux étapes suivantes : smoke, status, rules, audit, rollout.`
+Prévus aux étapes suivantes : smoke, rules, audit, rollout.`
 
 func main() {
 	log.SetFlags(0)
@@ -86,7 +87,7 @@ func main() {
 			log.Fatal(err)
 		}
 		fmt.Println(rev)
-	case "smoke", "status", "rules", "audit", "rollout":
+	case "smoke", "rules", "audit", "rollout":
 		log.Printf("%s : pas encore écrit (étapes 2 et suivantes)", cmd)
 		os.Exit(2)
 	default:
