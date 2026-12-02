@@ -37,7 +37,7 @@ Toutes en lecture. Le jeton d'installation est demandé avec ces seuls droits, m
 | Permission | Niveau | Routes | Pourquoi |
 |---|---|---|---|
 | Repository, Metadata | read | `GET /repos/{o}/{r}`, `/collaborators`, `/rules/branches/{b}`, `/rulesets/{id}` | visibilité du repo, admins, rulesets de la branche. GitHub l'impose à toute App. |
-| Repository, Contents | read | `GET /repos/{o}/{r}/branches/{b}`, `/git/trees/{sha}`, `/git/blobs/{sha}`, `/codeowners/errors` | arbre de la branche, CODEOWNERS, `waf/Dockerfile`, `.dockerignore`, erreurs de CODEOWNERS. |
+| Repository, Contents | read | `GET /repos/{o}/{r}/branches/{b}`, `/git/trees/{sha}`, `/git/blobs/{sha}`, `/codeowners/errors`, `/commits?path=&sha=&per_page=1` | arbre de la branche, CODEOWNERS, `waf/Dockerfile`, `.dockerignore`, erreurs de CODEOWNERS ; pour la page de statut, `waf.yaml` et `coraza/*.conf` et le dernier commit qui touche `waf/`, dont le message donne le numéro de PR sans le droit Pull requests. |
 | Repository, Administration | read | `GET /repos/{o}/{r}/branches/{b}/protection`, `/teams` | protection classique, droit de `secops` sur le repo. |
 | Organization, Members | read | `GET /orgs/{org}/teams/secops/members`, `/orgs/{org}/members?role=admin` | qui est ops, qui est propriétaire de l'org. |
 

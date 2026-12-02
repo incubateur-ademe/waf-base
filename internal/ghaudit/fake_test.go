@@ -68,6 +68,7 @@ type fakeRepo struct {
 	rules         string
 	rulesets      map[string]string
 	truncated     bool
+	commits       string
 }
 
 type fakeInstall struct {
@@ -458,6 +459,13 @@ func (f *fakeGH) repo(w http.ResponseWriter, r *http.Request, name string, rest 
 			return
 		}
 		f.writeJSON(w, 200, rp.coErrors)
+	case len(rest) == 1 && rest[0] == "commits":
+		q := r.URL.Query()
+		if q.Get("path") != "waf" || q.Get("sha") != rp.branch || q.Get("per_page") != "1" || rp.commits == "" {
+			f.writeJSON(w, 200, `[]`)
+			return
+		}
+		f.writeJSON(w, 200, rp.commits)
 	case len(rest) == 1 && rest[0] == "teams":
 		f.writeJSON(w, 200, paginate(rp.teams, r))
 	case len(rest) == 1 && rest[0] == "collaborators":
