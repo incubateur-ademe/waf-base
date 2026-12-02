@@ -119,6 +119,7 @@ type auditor struct {
 	ops    map[string]bool
 	owners map[string]bool
 	done   map[string]bool
+	depots map[string]*Depot
 	ecarts []string
 	notes  []string
 }
@@ -193,8 +194,15 @@ func dedup(l []string) []string {
 // .dockerignore dans waf/. Un écart est une phrase courte pour le pulse, une
 // note un détail pour les logs ; err dit que l'audit n'a pas pu se faire.
 func Audit(ctx context.Context, cfg Config, apps []inventory.App) (ecarts, notes []string, err error) {
+	ecarts, notes, _, err = AuditDepots(ctx, cfg, apps)
+	return ecarts, notes, err
+}
+
+// AuditDepots fait l'audit et rend en plus, par nom d'app, le waf/ lu sur la
+// branche déployée.
+func AuditDepots(ctx context.Context, cfg Config, apps []inventory.App) (ecarts, notes []string, depots map[string]Depot, err error) {
 	if len(apps) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	if cfg.API == "" {
 		cfg.API = DefaultAPI
@@ -209,25 +217,26 @@ func Audit(ctx context.Context, cfg Config, apps []inventory.App) (ecarts, notes
 		cfg.Now = time.Now
 	}
 	if err := cfg.check(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	a := &auditor{
-		cfg:  cfg,
-		c:    &client{api: strings.TrimSuffix(cfg.API, "/"), http: newHTTPClient(cfg.HTTP)},
-		team: strings.ToLower("@" + cfg.OpsOrg + "/" + cfg.OpsTeam),
-		done: map[string]bool{},
+		cfg:    cfg,
+		c:      &client{api: strings.TrimSuffix(cfg.API, "/"), http: newHTTPClient(cfg.HTTP)},
+		team:   strings.ToLower("@" + cfg.OpsOrg + "/" + cfg.OpsTeam),
+		done:   map[string]bool{},
+		depots: map[string]*Depot{},
 	}
 	targets := a.targets(apps)
 	if len(targets) == 0 {
-		return a.ecarts, a.notes, nil
+		return a.ecarts, a.notes, nil, nil
 	}
 	opsOrg := strings.ToLower(cfg.OpsOrg)
 	opsTok, err := a.installToken(ctx, "/orgs/"+cfg.OpsOrg+"/installation", cfg.OpsOrg, true)
 	if err != nil {
-		return a.ecarts, a.notes, fmt.Errorf("App GitHub d'audit sur %s : %w", cfg.OpsOrg, err)
+		return a.ecarts, a.notes, nil, fmt.Errorf("App GitHub d'audit sur %s : %w", cfg.OpsOrg, err)
 	}
 	if err := a.loadOps(ctx, opsTok); err != nil {
-		return a.ecarts, a.notes, err
+		return a.ecarts, a.notes, nil, err
 	}
 	tokens := map[string]string{opsOrg: opsTok}
 	failed := map[string]error{}
@@ -260,7 +269,17 @@ func Audit(ctx context.Context, cfg Config, apps []inventory.App) (ecarts, notes
 			a.auditTarget(ctx, tokens[o], t)
 		}
 	}
-	return dedup(a.ecarts), dedup(a.notes), nil
+	depots = map[string]Depot{}
+	for _, t := range targets {
+		d, ok := a.depots[t.key()]
+		if !ok {
+			d = &Depot{Repo: t.repo, Branche: t.branch, Dossier: t.dir, Erreurs: []string{t.dir + "/ non lu, voir les écarts"}}
+		}
+		for _, app := range t.apps {
+			depots[app] = *d
+		}
+	}
+	return dedup(a.ecarts), dedup(a.notes), depots, nil
 }
 
 // targets regroupe les apps par repo, branche et dossier : deux apps qui
@@ -760,6 +779,7 @@ func (a *auditor) blob(ctx context.Context, tok string, t target, e treeEntry) (
 func (a *auditor) files(ctx context.Context, tok string, t target) error {
 	var br struct {
 		Commit struct {
+			SHA    string `json:"sha"`
 			Commit struct {
 				Tree struct {
 					SHA string `json:"sha"`
@@ -775,6 +795,9 @@ func (a *auditor) files(ctx context.Context, tok string, t target) error {
 	if err != nil {
 		return err
 	}
+	if reSHA1.MatchString(br.Commit.SHA) {
+		a.depot(t).Commit = br.Commit.SHA
+	}
 	root, err := a.tree(ctx, tok, t, br.Commit.Commit.Tree.SHA, false)
 	if err != nil {
 		return err
@@ -782,6 +805,9 @@ func (a *auditor) files(ctx context.Context, tok string, t target) error {
 	wafFiles, err := a.wafTree(ctx, tok, t, root)
 	if err != nil {
 		return err
+	}
+	if wafFiles != nil {
+		a.lastPR(ctx, tok, t)
 	}
 	return a.codeowners(ctx, tok, t, root, wafFiles)
 }
@@ -818,6 +844,7 @@ func (a *auditor) wafTree(ctx context.Context, tok string, t target, root gitTre
 		a.ecart(t.repo, "arbre de %s/ tronqué par GitHub, %s/ non contrôlé", t.dir, t.dir)
 		return nil, nil
 	}
+	a.collect(ctx, tok, t, tr)
 	var files, ignores []string
 	for _, e := range tr.Entries {
 		if e.Type == "tree" {

@@ -4,7 +4,9 @@
 package lint
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -116,6 +118,11 @@ func (l *linter) warn(file string, line int, format string, a ...any) {
 // Tenant lint le dossier waf/ d'une app. pl associe un ID de règle CRS à son
 // niveau de paranoïa ; nil désactive l'avertissement sur les règles inertes.
 func Tenant(dir string, pol *policy.Policy, pl map[int]int) *Result {
+	return TenantFS(os.DirFS(dir), pol, pl)
+}
+
+// TenantFS lint un waf/ servi par fsys, waf/ à la racine.
+func TenantFS(fsys fs.FS, pol *policy.Policy, pl map[int]int) *Result {
 	l := &linter{
 		pol:      pol,
 		pl:       pl,
@@ -123,11 +130,10 @@ func Tenant(dir string, pol *policy.Policy, pl map[int]int) *Result {
 		ids:      map[int]string{},
 		families: map[string]map[string]bool{},
 	}
-	l.walk(dir)
+	l.walk(fsys)
 	for _, name := range []string{"config.conf", "before.conf", "after.conf"} {
-		p := filepath.Join(dir, "coraza", name)
-		b, err := os.ReadFile(p)
-		if os.IsNotExist(err) {
+		b, err := fs.ReadFile(fsys, "coraza/"+name)
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		rel := "coraza/" + name
@@ -193,26 +199,24 @@ func Tenant(dir string, pol *policy.Policy, pl map[int]int) *Result {
 	return l.res
 }
 
-func (l *linter) walk(dir string) {
+func (l *linter) walk(fsys fs.FS) {
 	total := int64(0)
-	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+	_ = fs.WalkDir(fsys, ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
-			l.err(p, 0, "%v", err)
+			l.err(rel, 0, "%v", err)
 			return nil
 		}
-		rel, _ := filepath.Rel(dir, p)
-		rel = filepath.ToSlash(rel)
 		if rel == "." {
 			return nil
 		}
-		if d.Type()&os.ModeSymlink != 0 {
+		if d.Type()&fs.ModeSymlink != 0 {
 			l.err(rel, 0, "lien symbolique interdit")
 			return nil
 		}
 		if d.IsDir() {
 			if rel != "coraza" && rel != "tests" {
 				l.err(rel, 0, "dossier inattendu dans waf/")
-				return filepath.SkipDir
+				return fs.SkipDir
 			}
 			return nil
 		}
@@ -223,7 +227,7 @@ func (l *linter) walk(dir string) {
 			}
 			if total > maxTotalSize {
 				l.err(rel, 0, "waf/ dépasse %d Mio", maxTotalSize>>20)
-				return filepath.SkipAll
+				return fs.SkipAll
 			}
 		}
 		if allowedFiles[rel] {

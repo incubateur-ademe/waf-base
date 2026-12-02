@@ -15,7 +15,7 @@ import (
 	"github.com/incubateur-ademe/waf-base/internal/coolify"
 )
 
-const Usage = `wafgen ops [controle | audit | certificats | github | cloudflare | fgp-scopes]
+const Usage = `wafgen ops [controle | audit | certificats | github | cloudflare | status | fgp-scopes]
 
   (sans argument)  boucle : contrôle toutes les 5 minutes, audit toutes les heures, pulse updown,
                    état dans WAF_OPS_STATE
@@ -24,6 +24,8 @@ const Usage = `wafgen ops [controle | audit | certificats | github | cloudflare 
   certificats      copie d'acme.json et poussées prévues, à blanc : rien n'est poussé ; pas de pulse
   github           un audit GitHub, en lecture ; pas de pulse
   cloudflare       un audit Cloudflare, en lecture ; pas de pulse
+  status           page de statut HTML sur la sortie, depuis l'état, waf.json et les variables
+                   d'équipe ; la boucle l'écrit dans WAF_OPS_STATE/index.html après chaque audit
   fgp-scopes       demandes de blobs d'API de lecture, une par région, au format de /api/generate de FGP
 
 Contrôle : pour chaque app live et Scalingo des stages traités, règles du
@@ -75,7 +77,7 @@ func Main(ctx context.Context, args []string, getenv func(string) string, stdout
 	mode := ModeBoucle
 	switch cmd {
 	case "":
-	case "controle", "audit", "certificats", "github", "cloudflare":
+	case "controle", "audit", "certificats", "github", "cloudflare", "status":
 		mode = ModeControle
 	case "fgp-scopes":
 		mode = ModeScopes
@@ -106,6 +108,17 @@ func Main(ctx context.Context, args []string, getenv func(string) string, stdout
 			return err
 		}
 		d.Cloudflare = cf
+	}
+	if cmd == "status" {
+		e, err := LireEtat(cfg.State)
+		if err != nil {
+			return err
+		}
+		p, err := Statut(ctx, cfg, d, e)
+		if err != nil {
+			return err
+		}
+		return RenderStatut(stdout, p)
 	}
 	if mode == ModeControle {
 		var r Rapport

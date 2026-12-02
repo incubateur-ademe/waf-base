@@ -212,13 +212,13 @@ func TestAuditsGitHubCloudflare(t *testing.T) {
 	cfg.Opt.GitHub = &ghaudit.Config{AppID: "x"}
 	d, _ := pilotDeps(t, ipPP+"/32")
 	var vus []string
-	ghAudit = func(_ context.Context, _ ghaudit.Config, apps []inventory.App) ([]string, []string, error) {
+	ghAudit = func(_ context.Context, _ ghaudit.Config, apps []inventory.App) ([]string, []string, map[string]ghaudit.Depot, error) {
 		for _, a := range apps {
 			vus = append(vus, a.Name)
 		}
-		return []string{"incubateur-ademe/waf-pilote : CODEOWNERS absent"}, nil, nil
+		return []string{"incubateur-ademe/waf-pilote : CODEOWNERS absent"}, nil, nil, nil
 	}
-	t.Cleanup(func() { ghAudit = ghaudit.Audit })
+	t.Cleanup(func() { ghAudit = ghaudit.AuditDepots })
 	r, err := GitHub(context.Background(), cfg, d)
 	if err != nil || strings.Join(vus, ",") != "koyo,waf-pilote" || r.Apps != 2 || len(r.Ecarts) != 1 {
 		t.Fatalf("github : %v %v %+v (apps live du stage, toutes plateformes)", err, vus, r)
@@ -352,11 +352,11 @@ func TestRelanceSurEcart(t *testing.T) {
 func TestTacheCoupeeSansErreur(t *testing.T) {
 	cfg := testCfg(t)
 	cfg.Opt.GitHub = &ghaudit.Config{AppID: "x"}
-	ghAudit = func(ctx context.Context, _ ghaudit.Config, _ []inventory.App) ([]string, []string, error) {
+	ghAudit = func(ctx context.Context, _ ghaudit.Config, _ []inventory.App) ([]string, []string, map[string]ghaudit.Depot, error) {
 		<-ctx.Done()
-		return []string{"incubateur-ademe/waf-pilote : audit GitHub incomplet"}, nil, nil
+		return []string{"incubateur-ademe/waf-pilote : audit GitHub incomplet"}, nil, nil, nil
 	}
-	t.Cleanup(func() { ghAudit = ghaudit.Audit })
+	t.Cleanup(func() { ghAudit = ghaudit.AuditDepots })
 	d, _ := pilotDeps(t, ipPP+"/32")
 	ts, _ := Taches(cfg, d)
 	var gh Tache

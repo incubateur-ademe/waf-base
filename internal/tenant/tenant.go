@@ -68,6 +68,13 @@ func Load(path string, maxEvents int) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	return Parse(b, maxEvents)
+}
+
+// Parse lit le contenu de waf.yaml.
+func Parse(b []byte, maxEvents int) (*Config, error) {
+	c := &Config{Version: 1}
+	c.RateLimits.Default = Default{Events: 40, Window: "1s"}
 	d := yaml.NewDecoder(bytes.NewReader(b))
 	d.KnownFields(true)
 	if err := d.Decode(c); err != nil {

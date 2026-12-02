@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="referrer" content="no-referrer">
+<title>WAF : statut</title>
+<style>
+body{font:14px/1.45 system-ui,sans-serif;margin:0 auto;max-width:1100px;padding:1rem;color:#1e1e1e;background:#fff}
+h1{font-size:1.4rem}h2{font-size:1.15rem;margin-top:2rem;border-bottom:1px solid #ccc}h3{font-size:1rem;margin:1rem 0 .3rem}
+table{border-collapse:collapse;margin:.3rem 0;width:100%}th,td{border:1px solid #ddd;padding:.25rem .5rem;text-align:left;vertical-align:top}th{background:#f4f4f4}
+code{font:12px ui-monospace,monospace;word-break:break-all}
+.ko{color:#b00020}.ok{color:#18753c}.muet{color:#666}
+ul{margin:.2rem 0;padding-left:1.2rem}
+</style>
+</head>
+<body>
+<h1>WAF : statut des apps</h1>
+<p class="muet">Page générée le {{date .A}}, stages {{range $i, $s := .Stages}}{{if $i}}, {{end}}{{$s}}{{end}}. Dépôts lus le {{date .DepotsA}}.</p>
+
+<h2>Passages</h2>
+<table>
+<tr><th>Passage</th><th>Dernier</th><th>Écarts</th><th>Erreur</th></tr>
+<tr><td>contrôle</td><td>{{date .Controle.A}}</td><td{{if .Controle.Ecarts}} class="ko"{{end}}>{{len .Controle.Ecarts}}</td><td class="ko">{{.Controle.Erreur}}</td></tr>
+{{range .Taches}}<tr><td>{{.Nom}}</td><td>{{date .A}}</td><td{{if .Ecarts}} class="ko"{{end}}>{{.Ecarts}}</td><td class="ko">{{.Erreur}}</td></tr>
+{{end}}</table>
+{{with .Erreurs}}<h3 class="ko">Erreurs de la page</h3><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{with .Autres}}<h3 class="ko">Écarts non rattachés à une app</h3><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+
+{{range .Apps}}
+<h2 id="app-{{.Nom}}">{{.Nom}}</h2>
+<table>
+<tr><th>Stage</th><td>{{.Stage}}</td><th>Plateforme</th><td>{{.Plateforme}}</td><th>En service</th><td>{{if .Live}}oui{{else}}non{{end}}</td></tr>
+<tr><th>Mode</th><td{{if ne .Mode "block"}} class="ko"{{end}}>{{.Mode}}{{if not .Echeance.IsZero}} jusqu'au {{date .Echeance}}{{end}}</td><th>LOCK</th><td{{if ne .Lock "posée"}} class="ko"{{end}}>{{.Lock}}</td><th>Hosts</th><td>{{range .Hosts}}<code>{{.}}</code> {{end}}</td></tr>
+<tr><th>Dépôt</th><td colspan="5">{{if .Repo}}<code>{{.Repo}}</code>, branche <code>{{.Branche}}</code>, dossier <code>{{.Dossier}}</code>{{with .Depot}}{{if .Commit}}, commit <code>{{court .Commit}}</code>{{end}}{{end}}{{else}}aucun{{end}}</td></tr>
+<tr><th>Dernière PR</th><td colspan="5">{{with .Depot}}{{with .PR}}{{if .URL}}<a href="{{.URL}}">#{{.Numero}}</a> {{end}}{{.Titre}}, par {{.Auteur}}, le {{date .Date}}{{else}}<span class="muet">aucune</span>{{end}}{{else}}<span class="muet">dépôt non lu</span>{{end}}</td></tr>
+</table>
+
+<h3>VM du stage</h3>
+<table>
+<tr><th>VM</th><th>IP</th><th>Révision</th><th>Digest</th><th>Mode servi</th><th>Détection forcée</th></tr>
+{{range .VMs}}<tr><td>{{.Nom}}</td><td><code>{{.IP}}</code></td><td class="muet">{{.Servi}}</td><td class="muet">{{.Servi}}</td><td class="muet">{{.Servi}}</td><td class="muet">{{.Servi}}</td></tr>
+{{else}}<tr><td colspan="6" class="muet">aucune VM dans l'inventaire</td></tr>
+{{end}}</table>
+
+{{with .Depot}}
+<h3>Règles</h3>
+<p>PL bloquant {{.BlockingPL}}, PL de détection {{.DetectionPL}}, seuil d'anomalie {{.Seuil}}. Rate limit par défaut : {{.Defaut.Events}} requêtes par {{.Defaut.Window}}.</p>
+{{with .Zones}}<table>
+<tr><th>Zone</th><th>Chemins</th><th>Méthodes</th><th>Plafond</th><th>Raison</th></tr>
+{{range .}}<tr><td>{{.Name}}</td><td>{{range .Paths}}<code>{{.}}</code> {{end}}</td><td>{{range .Methods}}{{.}} {{end}}</td><td>{{.Events}} / {{.Window}}</td><td>{{.Reason}}</td></tr>
+{{end}}</table>{{end}}
+{{with .Exclusions}}<table>
+<tr><th>Fichier</th><th>Instruction</th><th>Raison</th></tr>
+{{range .}}<tr><td><code>{{.Fichier}}:{{.Ligne}}</code></td><td><code>{{.Directive}} {{.Opts}}</code></td><td>{{.Raison}}</td></tr>
+{{end}}</table>{{else}}<p class="muet">Aucune exclusion.</p>{{end}}
+{{with .Lint}}<h3 class="ko">Lint</h3><ul>{{range .}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+{{with .Erreurs}}<h3 class="ko">Lecture du dépôt</h3><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{end}}
+
+<h3>Écarts d'audit</h3>
+{{with .Ecarts}}<ul class="ko">{{range .}}<li>{{.}}</li>{{end}}</ul>{{else}}<p class="ok">Aucun écart.</p>{{end}}
+{{with .Notes}}<details><summary>Notes ({{len .}})</summary><ul>{{range .}}<li>{{.}}</li>{{end}}</ul></details>{{end}}
+{{end}}
+</body>
+</html>

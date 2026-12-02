@@ -61,6 +61,7 @@ var routes = []route{
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/rulesets/` + reID + `$`), authInstallation, []string{"includes_parents"}},
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/git/trees/` + reSHA + `$`), authInstallation, []string{"recursive"}},
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/git/blobs/` + reSHA + `$`), authInstallation, nil},
+	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/commits$`), authInstallation, []string{"path", "sha", "per_page"}},
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/codeowners/errors$`), authInstallation, []string{"ref"}},
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/teams$`), authInstallation, []string{"page", "per_page"}},
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/collaborators$`), authInstallation, []string{"affiliation", "page", "per_page"}},

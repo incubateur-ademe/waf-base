@@ -370,6 +370,13 @@ func (o *Runner) Passage(ctx context.Context) {
 	if werr := writeEtat(o.Cfg.State, *o.etat); werr != nil {
 		logf("état non écrit : %v", werr)
 	}
+	if ran["audit"] || ran[TacheGitHub] {
+		sctx, scancel := context.WithTimeout(ctx, runTimeout)
+		if serr := ecrireStatut(sctx, o.Cfg, o.Deps, *o.etat); serr != nil {
+			logf("page de statut non écrite : %v", serr)
+		}
+		scancel()
+	}
 }
 
 // Passage fait un passage sans tâche, l'état relu sur le disque.
