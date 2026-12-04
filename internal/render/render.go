@@ -236,8 +236,9 @@ func reverseProxy(in *Input) (obj, error) {
 		"X-Forwarded-For":   []string{"{http.vars.client_ip}"},
 		"X-Forwarded-Proto": []string{"https"},
 	}
-	// Retirés pour toute app, edge ou non : une règle Cloudflare posée avant le
-	// passage de l'app en edge n'enverrait pas son secret à l'origine.
+	// Retirés pour toute app, edge ou non : une règle Cloudflare ou un proxy de
+	// la startup posé avant le passage de l'app en edge n'enverrait pas son
+	// secret à l'origine.
 	request := obj{"set": set, "delete": []string{"CF-Connecting-IP", "X-Ademe-Edge"}}
 	headers := obj{"request": request}
 	if in.Platform == "koyeb" {
@@ -274,7 +275,20 @@ func otherHosts(in *Input) []string {
 	return out
 }
 
-const EdgeCloudflare = "cloudflare"
+// Valeurs de WAF_EDGE. EdgeCloudflare : la zone Cloudflare de l'app pose le
+// secret. EdgeProxy : un reverse proxy opéré par la startup (nginx ou autre)
+// pose le secret devant le WAF. Le runtime est le même : mêmes en-têtes, même
+// route edgeRoute.
+const (
+	EdgeCloudflare = "cloudflare"
+	EdgeProxy      = "proxy"
+)
+
+// ValidEdge dit si edge est une valeur admise de WAF_EDGE : vide, cloudflare
+// ou proxy.
+func ValidEdge(edge string) bool {
+	return edge == "" || edge == EdgeCloudflare || edge == EdgeProxy
+}
 
 // edgeIP reconnaît une IPv4 pointée ou une IPv6 sans zone, sous une forme que
 // netip.ParseAddr accepte.
@@ -317,8 +331,10 @@ func ipPattern() string {
 }
 
 // edgeRoute remplace client_ip par CF-Connecting-IP quand X-Ademe-Edge porte
-// le secret posé par la zone Cloudflare de l'app. Le secret reste hors de la
-// conf rendue : Caddy le lit dans l'environnement que wafgen run a validé.
+// le secret posé devant le WAF, par la zone Cloudflare de l'app (edge
+// cloudflare) ou par le reverse proxy de la startup (edge proxy). Le secret
+// reste hors de la conf rendue : Caddy le lit dans l'environnement que wafgen
+// run a validé.
 func edgeRoute() obj {
 	return obj{
 		"match": []any{obj{
@@ -330,15 +346,16 @@ func edgeRoute() obj {
 }
 
 // edgeStrip retire X-Ademe-Edge avant Coraza, pour toute app : le secret d'une
-// règle Cloudflare posée avant le passage de l'app en edge n'atteint ni Coraza
-// ni son audit.
+// règle Cloudflare ou d'un proxy de la startup posé avant le passage de l'app
+// en edge n'atteint ni Coraza ni son audit.
 func edgeStrip() obj {
 	return obj{"handle": []any{obj{"handler": "headers", "request": obj{"delete": []string{"X-Ademe-Edge"}}}}}
 }
 
 // edgeLogging retire X-Ademe-Edge des logs d'erreur et d'accès de Caddy, qui
 // copient les en-têtes de la requête avant le premier handler : un 502 de
-// l'origine journaliserait sinon le secret. Posé pour toute app, comme edgeStrip.
+// l'origine journaliserait sinon le secret, qu'il vienne de Cloudflare ou du
+// proxy de la startup. Posé pour toute app, comme edgeStrip.
 func edgeLogging() obj {
 	names := []string{"http.log.access", "http.log.error"}
 	return obj{"logs": obj{
@@ -359,8 +376,8 @@ func SiteRoute(in *Input) (obj, error) {
 	if in.Canonical != "" && (!slices.Contains(in.Hosts, in.Canonical) || !reHost.MatchString(in.Canonical)) {
 		return nil, fmt.Errorf("WAF_CANONICAL_HOST %q : un des WAF_HOSTS valides attendu", in.Canonical)
 	}
-	if in.Edge != "" && in.Edge != EdgeCloudflare {
-		return nil, fmt.Errorf("WAF_EDGE %q : %s seule valeur admise", in.Edge, EdgeCloudflare)
+	if !ValidEdge(in.Edge) {
+		return nil, fmt.Errorf("WAF_EDGE %q : %s ou %s", in.Edge, EdgeCloudflare, EdgeProxy)
 	}
 	rp, err := reverseProxy(in)
 	if err != nil {
@@ -378,7 +395,9 @@ func SiteRoute(in *Input) (obj, error) {
 		}},
 	}
 	var routes []any
-	if in.Edge == EdgeCloudflare {
+	// Même route pour cloudflare et proxy : le JSON rendu est le même, octet
+	// pour octet (contrôlé par wafgen check).
+	if in.Edge != "" {
 		routes = append(routes, edgeRoute())
 	}
 	routes = append(routes, edgeStrip(), obj{"handle": socle})

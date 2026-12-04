@@ -349,13 +349,14 @@ func validate(a App, platforms map[string]bool) ([]string, error) {
 
 // validateEdgeZones refuse une zone sans host de l'app : la règle Cloudflare
 // n'y viserait rien. Une zone imbriquée dans une autre ne garde que les hosts
-// qu'elle porte, comme Cloudflare.
+// qu'elle porte, comme Cloudflare. Une app en edge proxy n'a pas de zone : son
+// secret est posé par le proxy de la startup, jamais par Cloudflare.
 func validateEdgeZones(a App) error {
 	if len(a.EdgeZones) == 0 {
 		return nil
 	}
-	if a.Edge == "" {
-		return fmt.Errorf("edge_zones sans edge : la règle Cloudflare n'est posée que pour une app en edge")
+	if a.Edge != render.EdgeCloudflare {
+		return fmt.Errorf("edge_zones : réservé à edge: %s, la règle Cloudflare n'est posée que pour une telle app", render.EdgeCloudflare)
 	}
 	seen := map[string]bool{}
 	for _, z := range a.EdgeZones {
@@ -436,8 +437,8 @@ func validateRest(a App, platforms map[string]bool) error {
 	if !platforms[a.Platform] {
 		return fmt.Errorf("plateforme %q absente de policy/origines.yaml", a.Platform)
 	}
-	if a.Edge != "" && a.Edge != render.EdgeCloudflare {
-		return fmt.Errorf("edge %q : %s seule valeur admise", a.Edge, render.EdgeCloudflare)
+	if !render.ValidEdge(a.Edge) {
+		return fmt.Errorf("edge %q : %s ou %s", a.Edge, render.EdgeCloudflare, render.EdgeProxy)
 	}
 	if !validStage(a.Stage) {
 		return fmt.Errorf("stage %q : %s ou %s", a.Stage, StageProd, StagePreprod)

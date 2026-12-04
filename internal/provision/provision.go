@@ -124,7 +124,7 @@ type envWant struct {
 	// l'ability delete. Coolify stocke null, que wafgen run lit comme absente.
 	omitEmpty bool
 	// gates : variable que provision ne pose pas tant que celle-ci n'est pas
-	// utilisable. wafgen run refuse WAF_EDGE=cloudflare sans WAF_EDGE_SECRET,
+	// utilisable. wafgen run refuse WAF_EDGE=cloudflare ou proxy sans WAF_EDGE_SECRET,
 	// alors que sans WAF_EDGE il démarre en gardant l'IP vue par Traefik.
 	gates string
 }
@@ -549,10 +549,13 @@ func Compute(ctx context.Context, api API, cfg Config, apps []inventory.App) (*P
 			}
 		}
 	}
+	// cloudflare.EdgeSecret et cloudflare.SecretKey servent aussi à edge proxy :
+	// même variable d'équipe, même format. Elles restent dans le paquet
+	// cloudflare, qui les a introduites.
 	secrets := map[string]cloudflare.Secret{}
 	gen := map[string]bool{}
 	for _, app := range apps {
-		if app.Edge != render.EdgeCloudflare {
+		if app.Edge == "" {
 			continue
 		}
 		secrets[app.Name] = cloudflare.EdgeSecret(vars.team, app)
@@ -578,6 +581,9 @@ func Compute(ctx context.Context, api API, cfg Config, apps []inventory.App) (*P
 		if err != nil {
 			return nil, fmt.Errorf("%s : %w", ResourceName(app, cfg.VM), err)
 		}
+		if err := planSecret(&ap, secrets[app.Name], gen[app.Name]); err != nil {
+			return nil, fmt.Errorf("%s : %w", ResourceName(app, cfg.VM), err)
+		}
 		if err := planEdge(ctx, cfg.Cloudflare, p, &ap, secrets[app.Name], gen[app.Name], zones, expected); err != nil {
 			return nil, fmt.Errorf("%s : %w", ResourceName(app, cfg.VM), err)
 		}
@@ -588,19 +594,26 @@ func Compute(ctx context.Context, api API, cfg Config, apps []inventory.App) (*P
 
 const noCloudflare = "règles Cloudflare non vérifiées : " + cloudflare.TokenEnv + " absent"
 
-// planEdge prévoit le secret et les règles d'une app en edge cloudflare. La
-// règle n'est posée que pour une telle app en service : une autre n'a pas le
-// WAF sur son chemin, son origine recevrait le secret. Elle s'ajoute ou se
-// modifie seule, sans réécrire la phase.
-func planEdge(ctx context.Context, cf cloudflare.API, p *Plan, ap *AppPlan, s cloudflare.Secret, gen bool, zones map[string]cloudflare.ZoneState, expected map[string]map[string]bool) error {
+// noteProxy : note de plan d'une app en edge proxy, sans geste bloquant. Le
+// secret ne vit que dans Coolify ; ops le remet à la startup pour son proxy.
+const noteProxy = "edge proxy : %s à transmettre à la startup pour l'en-tête X-Ademe-Edge de son proxy, par un canal sûr, jamais dans un dépôt"
+
+// planSecret prévoit EDGE_SECRET_<APP> pour toute app en edge, cloudflare ou
+// proxy : créée par --apply si elle manque, avec la valeur littérale de
+// WAF_EDGE_SECRET en place s'il y en a une, sinon tirée au hasard.
+func planSecret(ap *AppPlan, s cloudflare.Secret, gen bool) error {
 	app := ap.App
-	if app.Edge != render.EdgeCloudflare {
+	if app.Edge == "" {
 		return nil
 	}
 	key := cloudflare.SecretKey(app)
 	ap.GenSecret = gen
 	if s.Defaut == "" {
 		ap.secret = s.Value
+	}
+	poseur := "de la règle Cloudflare"
+	if app.Edge == render.EdgeProxy {
+		poseur = "du proxy de la startup"
 	}
 	if gen {
 		if len(ap.twinUnreadable) > 0 {
@@ -614,15 +627,35 @@ func planEdge(ctx context.Context, cf cloudflare.API, p *Plan, ap *AppPlan, s cl
 		}
 		switch {
 		case len(lits) > 1:
-			return fmt.Errorf("WAF_EDGE_SECRET littéraux différents entre l'app et ses jumeaux : créer %s à la main avec la valeur de la règle Cloudflare", key)
+			return fmt.Errorf("WAF_EDGE_SECRET littéraux différents entre l'app et ses jumeaux : créer %s à la main avec la valeur %s", key, poseur)
 		case len(lits) == 1:
-			// Les WAF en service et une règle posée à la main portent déjà cette
-			// valeur : une valeur neuve les désapparierait.
+			// Les WAF en service et une règle ou un proxy posés à la main portent
+			// déjà cette valeur : une valeur neuve les désapparierait.
 			for l := range lits {
 				ap.Adopt, ap.secret = true, l
 			}
 		}
 	}
+	if app.Edge == render.EdgeProxy {
+		ap.Notes = append(ap.Notes, fmt.Sprintf(noteProxy, key))
+		if !gen && s.Defaut == cloudflare.SecretHorsFormat {
+			ap.Notes = append(ap.Notes, fmt.Sprintf("action ops : remplacer %s, wafgen run refuse de démarrer avec WAF_EDGE=%s et ce secret", key, render.EdgeProxy))
+		}
+	}
+	return nil
+}
+
+// planEdge prévoit les règles d'une app en edge cloudflare, une fois son secret
+// prévu par planSecret. La règle n'est posée que pour une telle app en
+// service : une autre n'a pas le WAF sur son chemin, son origine recevrait le
+// secret. Elle s'ajoute ou se modifie seule, sans réécrire la phase. Une app en
+// edge proxy n'a ni règle ni zone.
+func planEdge(ctx context.Context, cf cloudflare.API, p *Plan, ap *AppPlan, s cloudflare.Secret, gen bool, zones map[string]cloudflare.ZoneState, expected map[string]map[string]bool) error {
+	app := ap.App
+	if app.Edge != render.EdgeCloudflare {
+		return nil
+	}
+	key := cloudflare.SecretKey(app)
 	switch {
 	case len(app.EdgeZones) == 0:
 		ap.Notes = append(ap.Notes, fmt.Sprintf("règle Cloudflare hors de provision, edge_zones absent de l'inventaire : la poser à la main avec la valeur de %s", key))
@@ -714,7 +747,7 @@ func computeApp(ctx context.Context, api API, cfg Config, app inventory.App, lis
 			if err := checkTwin(ctx, api, a, cfg); err != nil {
 				return ap, err
 			}
-			if app.Edge == render.EdgeCloudflare {
+			if app.Edge != "" {
 				if err := readTwinSecret(ctx, api, &ap, a); err != nil {
 					return ap, err
 				}

@@ -3,6 +3,7 @@ package provision
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
@@ -543,4 +544,221 @@ func TestMainInventaireComplet(t *testing.T) {
 	if strings.Contains(out.String(), "action ops : retirer") || strings.Contains(out.String(), edgeSecretFactice) {
 		t.Fatalf("règle de koyo-preprod signalée hors de l'inventaire complet :\n%s", out.String())
 	}
+}
+
+// ngcProxy : app en edge proxy, derrière le reverse proxy de la startup. Son
+// host est interne et résout vers les VM WAF.
+func ngcProxy(t *testing.T) []inventory.App {
+	t.Helper()
+	y := testInventory + `
+  ngc:
+    repo: incubateur-ademe/ngc
+    platform: scalingo
+    hosts: [ngc.waf.example.org]
+    host_header: visitor
+    edge: proxy
+    live: true
+`
+	apps, err := inventory.Parse([]byte(y), map[string]bool{"scalingo": true, "koyeb": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range apps {
+		if a.Name == "ngc" {
+			return []inventory.App{a}
+		}
+	}
+	t.Fatal("app ngc absente")
+	return nil
+}
+
+func ngcTeam(f *fakeCoolify) {
+	f.addShared("WAF_BASE", ptr(wafBaseLiteral))
+	f.addShared("UPSTREAM_NGC", ptr("https://ngc.osc-fr1.scalingo.io"))
+}
+
+var noteNGC = fmt.Sprintf(noteProxy, "EDGE_SECRET_NGC")
+
+func TestEdgeProxySecretGenereSansCloudflare(t *testing.T) {
+	f, srv := newFake(t, testToken)
+	ngcTeam(f)
+	cf := cftest.New(t, cfToken)
+	cf.AddZone("waf.example.org")
+	if Bloquante(noteNGC) {
+		t.Fatalf("note de transmission bloquante : %s", noteNGC)
+	}
+
+	out, err := runCF(t, srv.URL, cf, ngcProxy(t), false)
+	if err != nil || f.shared("EDGE_SECRET_NGC") != nil || len(f.writes) != 0 {
+		t.Fatalf("plan seul : %v, %v\n%s", err, f.writes, out)
+	}
+	mustContain(t, out,
+		"+ variable d'équipe EDGE_SECRET_NGC = (générée, valeur masquée)",
+		`+ env WAF_EDGE_SECRET = "{{team.EDGE_SECRET_NGC}}"`,
+		`+ env WAF_EDGE = "proxy"`,
+		noteNGC,
+	)
+
+	out, err = runCF(t, srv.URL, cf, ngcProxy(t), true)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	mustContain(t, out, "+ variable d'équipe EDGE_SECRET_NGC = (générée, valeur masquée)", noteNGC, "idempotence vérifiée")
+	for _, k := range []string{"Cloudflare", "edge_zones", "retenue", "refuse de démarrer", "action ops"} {
+		if strings.Contains(out, k) {
+			t.Fatalf("sortie avec %q pour une app en edge proxy :\n%s", k, out)
+		}
+	}
+	if len(cf.Requests) != 0 {
+		t.Fatalf("Cloudflare appelé pour une app en edge proxy : %v", cf.Requests)
+	}
+	sh := f.shared("EDGE_SECRET_NGC")
+	if sh == nil || sh.Value == nil || !reGenere.MatchString(*sh.Value) || !cloudflare.ValidSecret(*sh.Value) {
+		t.Fatalf("EDGE_SECRET_NGC : %+v", sh)
+	}
+	generated := *sh.Value
+	a := f.appByName("waf-ngc-1")
+	if e := a.env("WAF_EDGE_SECRET"); e == nil || e.Value == nil || *e.Value != "{{team.EDGE_SECRET_NGC}}" || e.Buildtime || !e.Runtime {
+		t.Fatalf("WAF_EDGE_SECRET : %+v", e)
+	}
+	if e := a.env("WAF_EDGE"); e == nil || e.Value == nil || *e.Value != "proxy" || e.Buildtime || !e.Runtime {
+		t.Fatalf("WAF_EDGE : %+v", e)
+	}
+
+	n := len(f.writes)
+	out, err = runCF(t, srv.URL, cf, ngcProxy(t), true, generated)
+	if err != nil || len(f.writes) != n || *f.shared("EDGE_SECRET_NGC").Value != generated {
+		t.Fatalf("second passage : %v, %d écritures\n%s", err, len(f.writes)-n, out)
+	}
+	mustContain(t, out, noteNGC)
+	if strings.Contains(out, "variable d'équipe EDGE_SECRET_NGC") || len(cf.Requests) != 0 {
+		t.Fatalf("secret régénéré ou Cloudflare appelé :\n%s", out)
+	}
+}
+
+func TestEdgeProxySecretEnPlace(t *testing.T) {
+	for _, tc := range []struct {
+		nom, valeur, note string
+	}{
+		{"valide", edgeSecretFactice, ""},
+		{"hors format", "openssl rand -hex 16", "action ops : remplacer EDGE_SECRET_NGC, wafgen run refuse de démarrer avec WAF_EDGE=proxy et ce secret"},
+	} {
+		t.Run(tc.nom, func(t *testing.T) {
+			f, srv := newFake(t, testToken)
+			ngcTeam(f)
+			f.addShared("EDGE_SECRET_NGC", ptr(tc.valeur))
+			out, err := runCF(t, srv.URL, nil, ngcProxy(t), true, edgeSecretFactice)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			mustContain(t, out, noteNGC, `+ env WAF_EDGE = "proxy"`)
+			if tc.note != "" {
+				mustContain(t, out, tc.note)
+			} else if strings.Contains(out, "action ops") {
+				t.Fatalf("action ops avec un secret valide :\n%s", out)
+			}
+			if strings.Contains(out, "variable d'équipe EDGE_SECRET_NGC") || strings.Contains(out, "Cloudflare") {
+				t.Fatalf("secret régénéré ou note Cloudflare :\n%s", out)
+			}
+			if *f.shared("EDGE_SECRET_NGC").Value != tc.valeur {
+				t.Fatal("secret en place modifié")
+			}
+		})
+	}
+}
+
+// planEdge reste réservée à edge cloudflare : pour une app en edge proxy, ni
+// règle, ni note, ni appel à Cloudflare, avec ou sans jeton.
+func TestPlanEdgeIgnoreProxy(t *testing.T) {
+	cf := cftest.New(t, cfToken)
+	cf.AddZone("waf.example.org")
+	api, err := cloudflare.NewAt(cf.URL, cfToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := ngcProxy(t)[0]
+	app.EdgeZones = []string{"waf.example.org"}
+	for _, c := range []struct {
+		nom string
+		cf  cloudflare.API
+		s   cloudflare.Secret
+		gen bool
+	}{
+		{"jeton, secret valide", api, cloudflare.Secret{Value: edgeSecretFactice}, false},
+		{"jeton, secret à générer", api, cloudflare.Secret{Defaut: cloudflare.SecretAbsente}, true},
+		{"sans jeton", nil, cloudflare.Secret{Value: edgeSecretFactice}, false},
+	} {
+		ap := AppPlan{App: app, Name: "waf-ngc-1"}
+		p := &Plan{}
+		err := planEdge(context.Background(), c.cf, p, &ap, c.s, c.gen, map[string]cloudflare.ZoneState{}, map[string]map[string]bool{})
+		if err != nil || len(ap.Rules) != 0 || len(ap.Notes) != 0 || len(p.Notes) != 0 || ap.GenSecret || ap.Adopt {
+			t.Fatalf("%s : %v, %+v, %v", c.nom, err, ap, p.Notes)
+		}
+	}
+	if len(cf.Requests) != 0 {
+		t.Fatalf("Cloudflare appelé : %v", cf.Requests)
+	}
+}
+
+func TestEdgeProxyLitteralDuJumeau(t *testing.T) {
+	for _, tc := range []struct {
+		name, self, err string
+	}{
+		{name: "repris"},
+		{name: "valeurs différentes", self: "autre-" + edgeSecretFactice, err: "WAF_EDGE_SECRET littéraux différents entre l'app et ses jumeaux : créer EDGE_SECRET_NGC à la main avec la valeur du proxy de la startup"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, srv := newFake(t, testToken)
+			ngcTeam(f)
+			twin := f.addApp("waf-ngc-1", "dest-waf", nil)
+			twin.setEnv(f, "WAF_EDGE_SECRET", ptr(edgeSecretFactice), false, true)
+			if tc.self != "" {
+				self := f.addApp("waf-ngc-preprod", "dest-waf-preprod", nil)
+				self.setEnv(f, "WAF_EDGE_SECRET", ptr(tc.self), false, true)
+			}
+			out, err := runCFCfg(t, preprodConfig(srv.URL), nil, ngcProxy(t), true, edgeSecretFactice, tc.self)
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) || f.shared("EDGE_SECRET_NGC") != nil {
+					t.Fatalf("erreur : %v\n%s", err, out)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			mustContain(t, out, "(valeur littérale de WAF_EDGE_SECRET reprise, masquée)", noteNGC, "idempotence vérifiée")
+			if sh := f.shared("EDGE_SECRET_NGC"); sh == nil || *sh.Value != edgeSecretFactice {
+				t.Fatal("littéral du jumeau non repris")
+			}
+		})
+	}
+}
+
+// Une app en edge proxy n'a pas d'edge_zones : provision ne demande pas de
+// jeton Cloudflare pour elle.
+func TestMainEdgeProxySansJetonCloudflare(t *testing.T) {
+	f, srv := newFake(t, testToken)
+	ngcTeam(f)
+	y := testInventory + `
+  ngc:
+    repo: incubateur-ademe/ngc
+    platform: scalingo
+    hosts: [ngc.waf.example.org]
+    host_header: visitor
+    edge: proxy
+    live: true
+`
+	inv := t.TempDir() + "/inventaire.yaml"
+	if err := os.WriteFile(inv, []byte(y), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{
+		"COOLIFY_URL": srv.URL, "COOLIFY_TOKEN": testToken, "WAF_OPS_PROJECT_UUID": "proj-waf",
+		"WAF_OPS_SERVER_UUID": "srv-waf-1", "WAF_OPS_DESTINATION_UUID": "dest-waf", "WAF_OPS_GITHUB_APP_UUID": ghAppUUID,
+	}
+	var out, errw bytes.Buffer
+	if err := Main(context.Background(), []string{"--etc", "../..", "--inventaire", inv, "--app", "ngc"}, func(k string) string { return env[k] }, &out, &errw); err != nil {
+		t.Fatalf("app en edge proxy sans jeton Cloudflare : %v\n%s", err, errw.String())
+	}
+	mustContain(t, out.String(), `+ env WAF_EDGE = "proxy"`, noteNGC)
 }

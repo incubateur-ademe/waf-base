@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -139,6 +140,17 @@ func Check(p Paths, logf func(string, ...any)) (*Report, error) {
 	if err != nil {
 		return rep, fmt.Errorf("rendu avec edge Cloudflare : %w", err)
 	}
+	// edge proxy reprend le runtime d'edge cloudflare : seul le poseur du secret
+	// change, la conf Caddy doit rester la même, octet pour octet.
+	proxy := *in
+	proxy.Edge = render.EdgeProxy
+	cfgProxy, err := render.Caddy(base, &proxy)
+	if err != nil {
+		return rep, fmt.Errorf("rendu avec edge proxy : %w", err)
+	}
+	if !bytes.Equal(cfgProxy, cfgEdge) {
+		return rep, fmt.Errorf("rendu avec edge proxy différent du rendu avec edge Cloudflare")
+	}
 	confs := []struct {
 		nom, fichier string
 		cfg          []byte
@@ -146,6 +158,7 @@ func Check(p Paths, logf func(string, ...any)) (*Report, error) {
 		{"conf", "caddy.json", cfg},
 		{"conf avec redirection canonique", "caddy-canonical.json", cfgCanon},
 		{"conf avec edge Cloudflare", "caddy-edge.json", cfgEdge},
+		{"conf avec edge proxy", "caddy-edge-proxy.json", cfgProxy},
 	}
 	for _, c := range confs {
 		cfgPath := filepath.Join(state, c.fichier)

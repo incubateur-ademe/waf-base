@@ -79,14 +79,12 @@ func Inputs(p Paths, pol *policy.Policy, lr *lint.Result, now time.Time) (*rende
 		return nil, fmt.Errorf("WAF_CANONICAL_HOST %q absent de WAF_HOSTS", canonical)
 	}
 	edge := strings.TrimSpace(os.Getenv("WAF_EDGE"))
-	switch edge {
-	case "":
-	case render.EdgeCloudflare:
-		if !reEdgeSecret.MatchString(os.Getenv("WAF_EDGE_SECRET")) {
-			return nil, fmt.Errorf("WAF_EDGE_SECRET manquante ou invalide pour WAF_EDGE=%s : 32 caractères au moins dans [A-Za-z0-9_-], sans espace", render.EdgeCloudflare)
-		}
-	default:
-		return nil, fmt.Errorf("WAF_EDGE %q : %s seule valeur admise", edge, render.EdgeCloudflare)
+	if !render.ValidEdge(edge) {
+		return nil, fmt.Errorf("WAF_EDGE %q : %s ou %s", edge, render.EdgeCloudflare, render.EdgeProxy)
+	}
+	// Même exigence pour cloudflare et proxy : le secret protège le même en-tête.
+	if edge != "" && !reEdgeSecret.MatchString(os.Getenv("WAF_EDGE_SECRET")) {
+		return nil, fmt.Errorf("WAF_EDGE_SECRET manquante ou invalide pour WAF_EDGE=%s : 32 caractères au moins dans [A-Za-z0-9_-], sans espace", edge)
 	}
 	upstream, err := req("UPSTREAM")
 	if err != nil {

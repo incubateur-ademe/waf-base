@@ -161,13 +161,21 @@ func TestEdge(t *testing.T) {
     repo: incubateur-ademe/b
     platform: scalingo
     hosts: [b.example.org]
+  app-c:
+    repo: incubateur-ademe/c
+    platform: scalingo
+    hosts: [c.waf.example.org]
+    edge: proxy
 `
 	apps, err := Parse([]byte(y), platforms(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if apps[0].Edge != render.EdgeCloudflare || apps[1].Edge != "" {
-		t.Fatalf("edge : %q, %q", apps[0].Edge, apps[1].Edge)
+	if apps[0].Edge != render.EdgeCloudflare || apps[1].Edge != "" || apps[2].Edge != render.EdgeProxy {
+		t.Fatalf("edge : %q, %q, %q", apps[0].Edge, apps[1].Edge, apps[2].Edge)
+	}
+	if len(apps[2].EdgeZones) != 0 || len(apps[2].ZoneHosts()) != 0 {
+		t.Fatalf("app-c en edge proxy avec des zones : %v", apps[2].ZoneHosts())
 	}
 }
 
@@ -258,10 +266,13 @@ func TestErreurs(t *testing.T) {
 		{"canonical d'une autre app", app("") + "  app-b:\n    repo: incubateur-ademe/b\n    platform: scalingo\n    hosts: [b.example.org]\n    canonical: a.example.org\n", "canonical"},
 		{"canonical en majuscules", base + "  app-a:\n    repo: incubateur-ademe/a\n    platform: scalingo\n    hosts: [a.example.org]\n    canonical: A.example.org\n", "canonical"},
 		{"canonical dans defaults", strings.Replace(app(""), "defaults:\n", "defaults:\n  canonical: a.example.org\n", 1), "canonical propre à une app, interdit dans defaults"},
-		{"edge inconnu", app("    edge: fastly\n"), `edge "fastly" : cloudflare seule valeur admise`},
-		{"edge en majuscules", app("    edge: Cloudflare\n"), "cloudflare seule valeur admise"},
+		{"edge inconnu", app("    edge: fastly\n"), `edge "fastly" : cloudflare ou proxy`},
+		{"edge en majuscules", app("    edge: Cloudflare\n"), "cloudflare ou proxy"},
+		{"edge proxy en majuscules", app("    edge: Proxy\n"), `edge "Proxy" : cloudflare ou proxy`},
 		{"edge dans defaults", strings.Replace(app("    edge: cloudflare\n"), "defaults:\n", "defaults:\n  edge: cloudflare\n", 1), "edge propre à une app, interdit dans defaults"},
-		{"edge_zones sans edge", app("    edge_zones: [example.org]\n"), "edge_zones sans edge"},
+		{"edge proxy dans defaults", strings.Replace(app("    edge: proxy\n"), "defaults:\n", "defaults:\n  edge: proxy\n", 1), "edge propre à une app, interdit dans defaults"},
+		{"edge_zones sans edge", app("    edge_zones: [example.org]\n"), "edge_zones : réservé à edge: cloudflare"},
+		{"edge_zones en edge proxy", app("    edge: proxy\n    edge_zones: [example.org]\n"), "edge_zones : réservé à edge: cloudflare"},
 		{"edge_zones dans defaults", strings.Replace(app("    edge: cloudflare\n"), "defaults:\n", "defaults:\n  edge_zones: [example.org]\n", 1), "edge_zones propre à une app, interdit dans defaults"},
 		{"edge_zones sans host", app("    edge: cloudflare\n    edge_zones: [example.com]\n"), "zone example.com sans host de l'app"},
 		{"edge_zones suffixe sans point", app("    edge: cloudflare\n    edge_zones: [ple.org]\n"), "zone ple.org sans host de l'app"},
