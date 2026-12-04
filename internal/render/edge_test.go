@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/netip"
+	"os"
 	"reflect"
 	"regexp"
 	"strings"
@@ -278,9 +279,59 @@ func edgeLoggingDe(t *testing.T, in *Input) {
 }
 
 func TestEdgeRefuse(t *testing.T) {
-	in := testInput(tacctHosts, "", "visitor")
-	in.Edge = "fastly"
-	if _, err := SiteRoute(in); err == nil || !strings.Contains(err.Error(), "WAF_EDGE") {
-		t.Fatalf("erreur = %v", err)
+	for _, edge := range []string{"fastly", "Proxy", "proxy ", "cloudflare,proxy"} {
+		in := testInput(tacctHosts, "", "visitor")
+		in.Edge = edge
+		if _, err := SiteRoute(in); err == nil || !strings.Contains(err.Error(), "WAF_EDGE") || !strings.Contains(err.Error(), "cloudflare ou proxy") {
+			t.Fatalf("%q : erreur = %v", edge, err)
+		}
+		if _, err := Caddy([]byte(`{"apps":{"http":{"servers":{"srv1":{"listen":[":8080"]}}}}}`), in); err == nil {
+			t.Fatalf("%q : conf rendue", edge)
+		}
+	}
+}
+
+func TestValidEdge(t *testing.T) {
+	for edge, ok := range map[string]bool{
+		"": true, EdgeCloudflare: true, EdgeProxy: true,
+		"fastly": false, "Cloudflare": false, "Proxy": false, " proxy": false, "nginx": false,
+	} {
+		if ValidEdge(edge) != ok {
+			t.Errorf("ValidEdge(%q) = %v, attendu %v", edge, !ok, ok)
+		}
+	}
+}
+
+// edge proxy ne change que le poseur du secret : la conf Caddy rendue est celle
+// d'edge cloudflare, octet pour octet, avec ou sans redirection canonique.
+func TestEdgeProxyIdentiqueACloudflare(t *testing.T) {
+	base, err := os.ReadFile("testdata/base.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, canonical := range []string{"", "tacct.ademe.fr"} {
+		cf := testInput(tacctHosts, canonical, "upstream")
+		cf.Edge = EdgeCloudflare
+		proxy := testInput(tacctHosts, canonical, "upstream")
+		proxy.Edge = EdgeProxy
+		a, err := Caddy(base, cf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := Caddy(base, proxy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(a, b) {
+			t.Fatalf("canonical %q : conf edge proxy différente de la conf edge cloudflare", canonical)
+		}
+		if !bytes.Contains(b, []byte(`"X-Ademe-Edge": [`)) || !bytes.Contains(b, []byte(`"{env.WAF_EDGE_SECRET}"`)) {
+			t.Fatalf("canonical %q : route du secret absente de la conf edge proxy", canonical)
+		}
+	}
+	edge := outerRoutes(t, func() *Input { in := edgeInput(); in.Edge = EdgeProxy; return in }())
+	sans := outerRoutes(t, testInput(tacctHosts, "tacct.ademe.fr", "upstream"))
+	if len(edge) != len(sans)+1 {
+		t.Fatalf("%d routes, %d attendues : la route du secret en tête", len(edge), len(sans)+1)
 	}
 }

@@ -44,7 +44,13 @@ func TestInputsEdge(t *testing.T) {
 		{nom: "cloudflare", edge: "cloudflare", secret: secretFactice, attendu: "cloudflare"},
 		{nom: "espaces autour de WAF_EDGE", edge: " cloudflare ", secret: secretFactice, attendu: "cloudflare"},
 		{nom: "32 caractères", edge: "cloudflare", secret: strings.Repeat("aB3_-", 6) + "zz", attendu: "cloudflare"},
-		{nom: "autre edge", edge: "fastly", secret: secretFactice, erreur: `WAF_EDGE "fastly" : cloudflare seule valeur admise`},
+		{nom: "autre edge", edge: "fastly", secret: secretFactice, erreur: `WAF_EDGE "fastly" : cloudflare ou proxy`},
+		{nom: "proxy", edge: "proxy", secret: secretFactice, attendu: "proxy"},
+		{nom: "proxy, espaces autour de WAF_EDGE", edge: " proxy ", secret: secretFactice, attendu: "proxy"},
+		{nom: "proxy, secret absent", edge: "proxy", erreur: "WAF_EDGE_SECRET manquante ou invalide pour WAF_EDGE=proxy"},
+		{nom: "proxy, secret de 31 caractères", edge: "proxy", secret: secretFactice[:31], erreur: "WAF_EDGE_SECRET manquante ou invalide pour WAF_EDGE=proxy"},
+		{nom: "proxy, secret en base64", edge: "proxy", secret: "c2VjcmV0LWVkZ2UtZmFjdGljZS0wMTIzNDU2Nzg5YWJj+/==", erreur: "WAF_EDGE_SECRET manquante ou invalide pour WAF_EDGE=proxy"},
+		{nom: "proxy, référence d'équipe non résolue", edge: "proxy", secret: "{{team.EDGE_SECRET_NGC}}", erreur: "WAF_EDGE_SECRET contient encore « {{ »"},
 		{nom: "secret absent", edge: "cloudflare", erreur: "WAF_EDGE_SECRET manquante ou invalide"},
 		{nom: "secret de 31 caractères", edge: "cloudflare", secret: secretFactice[:31], erreur: "WAF_EDGE_SECRET manquante ou invalide"},
 		{nom: "secret en base64", edge: "cloudflare", secret: "c2VjcmV0LWVkZ2UtZmFjdGljZS0wMTIzNDU2Nzg5YWJj+/==", erreur: "WAF_EDGE_SECRET manquante ou invalide"},
@@ -317,6 +323,53 @@ func TestEdgeDansCaddy(t *testing.T) {
 			t.Errorf("log d'erreur aussi écrit dans le log par défaut :\n%s", def)
 		}
 	})
+}
+
+// En edge proxy, la conf est celle d'edge cloudflare : l'autotest de démarrage
+// passe avec le secret et échoue sans. La requête suit l'exemple nginx du
+// README : X-Ademe-Edge porte le secret, CF-Connecting-IP vaut $remote_addr.
+func TestEdgeProxyDansCaddy(t *testing.T) {
+	t.Setenv("WAF_EDGE_SECRET", secretFactice)
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer origin.Close()
+	base, in := caddyEdge(t, origin.URL, t.TempDir(), render.EdgeProxy)
+	if in.Edge != render.EdgeProxy {
+		t.Fatalf("Edge = %q", in.Edge)
+	}
+	if err := edgeCheck(base, in, secretFactice); err != nil {
+		t.Fatal(err)
+	}
+	faux := "secret-edge-factice-0123456789abcdef-ABCDEX"
+	err := edgeCheck(base, in, faux)
+	if err == nil || !strings.Contains(err.Error(), "edge proxy") || strings.Contains(err.Error(), faux) {
+		t.Fatalf("secret faux accepté : %v", err)
+	}
+
+	const vmNginx = "203.0.113.80"
+	cl := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	for _, c := range []struct{ nom, edge, attendu string }{
+		{"secret du proxy", secretFactice, "198.51.100.30"},
+		{"secret faux", faux, vmNginx},
+		{"sans secret", "", vmNginx},
+	} {
+		req, _ := http.NewRequest(http.MethodGet, base+"/__waf/ip", nil)
+		req.Host = "edge.example.org"
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("X-Forwarded-For", vmNginx)
+		req.Header.Set("CF-Connecting-IP", "198.51.100.30")
+		if c.edge != "" {
+			req.Header.Set("X-Ademe-Edge", c.edge)
+		}
+		resp, err := cl.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || string(body) != c.attendu {
+			t.Errorf("%s : %d %q, attendu %q", c.nom, resp.StatusCode, body, c.attendu)
+		}
+	}
 }
 
 // Sans edge, X-Ademe-Edge et CF-Connecting-IP ne changent pas l'IP du client et

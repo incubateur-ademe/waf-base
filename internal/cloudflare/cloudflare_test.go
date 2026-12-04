@@ -12,6 +12,7 @@ import (
 	"github.com/incubateur-ademe/waf-base/internal/cloudflare/cftest"
 	"github.com/incubateur-ademe/waf-base/internal/coolify"
 	"github.com/incubateur-ademe/waf-base/internal/inventory"
+	"github.com/incubateur-ademe/waf-base/internal/render"
 )
 
 const (
@@ -371,6 +372,33 @@ func TestAudit(t *testing.T) {
 		if strings.Contains(e, "valeur de X-Ademe-Edge différente") {
 			t.Fatalf("valeur comparée sans secret utilisable :\n%s", e)
 		}
+	}
+}
+
+// Une app en edge proxy n'a ni règle attendue ni audit Cloudflare : son secret
+// est posé par le proxy de la startup. Le filtre porte sur edge, pas sur
+// edge_zones : une zone posée à tort ne la fait pas entrer. Une règle
+// waf-edge-<app> restée dans une zone y est hors des règles attendues.
+func TestEdgeProxyHorsCloudflare(t *testing.T) {
+	f := cftest.New(t, token)
+	f.AddZone("koyo.example.org")
+	ngc := inventory.App{Name: "ngc", Edge: render.EdgeProxy, Live: true, Hosts: []string{"ngc.koyo.example.org"}, EdgeZones: []string{"koyo.example.org"}}
+	if exp := cloudflare.Expected([]inventory.App{ngc}); len(exp) != 0 {
+		t.Fatalf("règle attendue pour une app en edge proxy : %v", exp)
+	}
+	if e, n := audit(t, f, []inventory.App{ngc}, map[string]coolify.SharedEnv{}); e != "" || n != "" || len(f.Requests) != 0 {
+		t.Fatalf("app en edge proxy auditée : écarts %q, notes %q, requêtes %v", e, n, f.Requests)
+	}
+
+	exp := cloudflare.Expected([]inventory.App{ngc, koyo("koyo.example.org")})
+	if len(exp) != 1 || len(exp["koyo.example.org"]) != 1 || !exp["koyo.example.org"][cloudflare.Ref("koyo")] {
+		t.Fatalf("règles attendues : %v", exp)
+	}
+	f.AddRule("koyo.example.org", rule("waf-edge-ngc", `(http.host in {"ngc.koyo.example.org"})`, true, map[string]any{"X-Ademe-Edge": set(secret)}))
+	restee := f.Rules("koyo.example.org")[0]["id"].(string)
+	e, _ := audit(t, f, []inventory.App{koyo("koyo.example.org"), ngc}, team(ptr(secret), false))
+	if !strings.Contains(e, "zone koyo.example.org : règle "+restee+" sur X-Ademe-Edge hors des règles attendues, à retirer") || strings.Contains(e, "ngc :") {
+		t.Fatalf("écarts :\n%s", e)
 	}
 }
 

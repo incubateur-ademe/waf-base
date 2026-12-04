@@ -19,6 +19,7 @@ import (
 	"github.com/incubateur-ademe/waf-base/internal/coolify"
 	"github.com/incubateur-ademe/waf-base/internal/inventory"
 	"github.com/incubateur-ademe/waf-base/internal/provision"
+	"github.com/incubateur-ademe/waf-base/internal/render"
 )
 
 type fakeResolver map[string][]string
@@ -75,6 +76,19 @@ func TestControleDNS(t *testing.T) {
 	res["cf.example.org"] = []string{"::ffff:104.16.1.1"}
 	if ecarts, _, _ = ControleDNS(context.Background(), res, inventory.App{Hosts: []string{"cf.example.org"}, Edge: "cloudflare"}, nil); len(ecarts) != 0 {
 		t.Fatalf("IPv4 mappée : %v", ecarts)
+	}
+	// edge proxy : le proxy de la startup appelle des hosts internes, qui
+	// résolvent vers les VM WAF du stage comme pour une app sans edge. Une IP
+	// Cloudflare y est un écart.
+	proxy := inventory.App{Name: "ngc", Stage: "preprod", Edge: render.EdgeProxy, Hosts: []string{"ngc.waf.example.org"}}
+	res["ngc.waf.example.org"] = []string{ipPP}
+	if ecarts, _, _ = ControleDNS(context.Background(), res, proxy, []string{ipPP}); len(ecarts) != 0 {
+		t.Fatalf("app edge proxy vers la VM du stage : %v", ecarts)
+	}
+	res["ngc.waf.example.org"] = []string{"104.16.1.1"}
+	ecarts, _, _ = ControleDNS(context.Background(), res, proxy, []string{ipPP})
+	if len(ecarts) != 1 || ecarts[0] != "DNS : ngc.waf.example.org résout vers 104.16.1.1, hors de les IP des VM du stage preprod" {
+		t.Fatalf("app edge proxy vers Cloudflare : %v", ecarts)
 	}
 	res["cdn.example.org"] = []string{"192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.5"}
 	ecarts, _, _ = ControleDNS(context.Background(), res, inventory.App{Stage: "preprod", Hosts: []string{"cdn.example.org"}}, []string{ipPP})
