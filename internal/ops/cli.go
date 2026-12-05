@@ -25,7 +25,8 @@ const Usage = `wafgen ops [controle | audit | certificats | github | cloudflare 
   github           un audit GitHub, en lecture ; pas de pulse
   cloudflare       un audit Cloudflare, en lecture ; pas de pulse
   status           page de statut HTML sur la sortie, depuis l'état, waf.json et les variables
-                   d'équipe ; la boucle l'écrit dans WAF_OPS_STATE/index.html après chaque audit
+                   d'équipe ; la boucle l'écrit dans WAF_OPS_STATE/index.html après chaque audit,
+                   et la sert sur WAF_OPS_STATUT_ADDR si elle est posée
   fgp-scopes       demandes de blobs d'API de lecture, une par région, au format de /api/generate de FGP
 
 Contrôle : pour chaque app live et Scalingo des stages traités, règles du
@@ -45,7 +46,10 @@ quotidienne d'acme.json et poussée des certificats sur Scalingo
 (WAF_OPS_ACME_SSH_KEY, WAF_OPS_ACME_KNOWN_HOSTS, WAF_OPS_ACME_VMS,
 WAF_OPS_FGP_ECRITURE ; à blanc tant que WAF_OPS_CERTS_POUSSEE ne vaut pas
 « oui ») ; audit GitHub horaire (WAF_OPS_GITHUB_APP_ID, WAF_OPS_GITHUB_APP_KEY) ;
-audit Cloudflare horaire (CLOUDFLARE_API_TOKEN). Une config incomplète n'est
+audit Cloudflare horaire (CLOUDFLARE_API_TOKEN) ; page de statut servie en
+HTTP sur WAF_OPS_STATUT_ADDR (« :3000 »), avec WAF_OPS_STATUT_URL, son URL
+publique derrière le forward-auth : chaque contrôle la demande sans session,
+et une réponse 2xx est un écart. Une config incomplète n'est
 pas lancée et chaque pulse le dit, sans arrêter les autres contrôles.
 
 Environnement : COOLIFY_URL, COOLIFY_TOKEN (read:sensitive, pour UPSTREAM_<APP>),
@@ -187,6 +191,9 @@ func Main(ctx context.Context, args []string, getenv func(string) string, stdout
 	sort.Strings(ko)
 	for _, nom := range ko {
 		l.Printf("%s : configuration : %s", nom, cfg.Opt.Erreurs[nom])
+	}
+	if cfg.Opt.StatutAddr != "" {
+		go ServirStatut(ctx, cfg.Opt.StatutAddr, cfg.State, l.Printf)
 	}
 	o := &Runner{Cfg: cfg, Deps: d, Pulse: HTTPPulse{URL: cfg.PulseURL}, Logf: l.Printf, Taches: ts}
 	o.Boucle(ctx, Interval)
