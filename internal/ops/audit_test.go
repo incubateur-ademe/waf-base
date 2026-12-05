@@ -249,7 +249,7 @@ func sondeServerCerts(t *testing.T, h http.HandlerFunc, p pki, cert func(*tls.Cl
 			if host != "waf-pilote.osc-fr1.scalingo.io" {
 				return nil, errors.New("inconnu")
 			}
-			return []string{"192.0.2.10"}, nil
+			return []string{"192.0.2.11", "192.0.2.10"}, nil
 		},
 		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			dials = append(dials, addr)
@@ -271,11 +271,11 @@ func TestSonde(t *testing.T) {
 	if len(ecarts) != 0 || len(notes) != 0 {
 		t.Fatalf("%v %v", ecarts, notes)
 	}
-	if len(seen) != 3 || seen[0] != "GET waf-pilote.osc-fr1.scalingo.io /" || !strings.HasPrefix(seen[1], "POST waf-pilote.osc-fr1.scalingo.io /sonde-waf-ops-") ||
-		seen[2] != "GET waf-pilote.incubateur.ademe.dev /" {
+	if len(seen) != 4 || seen[0] != "GET waf-pilote.osc-fr1.scalingo.io /" || !strings.HasPrefix(seen[1], "POST waf-pilote.osc-fr1.scalingo.io /sonde-waf-ops-") ||
+		seen[2] != "GET waf-pilote.incubateur.ademe.dev /" || seen[3] != seen[2] {
 		t.Fatalf("appels : %v", seen)
 	}
-	if (*dials)[0] != "waf-pilote.osc-fr1.scalingo.io:443" || (*dials)[2] != "192.0.2.10:443" {
+	if (*dials)[0] != "waf-pilote.osc-fr1.scalingo.io:443" || (*dials)[2] != "192.0.2.10:443" || (*dials)[3] != "192.0.2.11:443" {
 		t.Fatalf("connexions : %v", *dials)
 	}
 
@@ -302,7 +302,8 @@ func TestSonde(t *testing.T) {
 	for _, c := range cases {
 		s, _ := sondeServer(t, c.h)
 		ecarts, _, _ := s.Sonder(context.Background(), "waf-pilote", "osc-fr1", []string{"waf-pilote.incubateur.ademe.dev"})
-		if len(ecarts) != 3 || !strings.Contains(ecarts[0], c.msg) || !strings.Contains(ecarts[2], "host waf-pilote.incubateur.ademe.dev envoyé au routeur 192.0.2.10") {
+		if len(ecarts) != 4 || !strings.Contains(ecarts[0], c.msg) || !strings.Contains(ecarts[2], "host waf-pilote.incubateur.ademe.dev envoyé au routeur 192.0.2.10") ||
+			!strings.Contains(ecarts[3], "host waf-pilote.incubateur.ademe.dev envoyé au routeur 192.0.2.11") {
 			t.Fatalf("%s : %v", c.nom, ecarts)
 		}
 	}
@@ -327,7 +328,7 @@ func TestSonde(t *testing.T) {
 	}
 	s.TLS = nil
 	ecarts, _, _ = s.Sonder(context.Background(), "waf-pilote", "osc-fr1", []string{"waf-pilote.incubateur.ademe.dev"})
-	if len(ecarts) != 3 || !strings.Contains(ecarts[0], "certificat refusé") || !strings.Contains(ecarts[2], "certificat refusé") {
+	if len(ecarts) != 4 || !strings.Contains(ecarts[0], "certificat refusé") || !strings.Contains(ecarts[3], "certificat refusé") {
 		t.Fatalf("autorité de test acceptée sans réglage : %v", ecarts)
 	}
 }
@@ -657,7 +658,8 @@ func TestAuditBranchement(t *testing.T) {
 	d.Origine = &fakeOrigine{}
 	res := fakeResolver{"waf-pilote.incubateur.ademe.dev": {ipPP}, "koyo.example.org": {"192.0.2.9"}}
 	certs := &fakeCerts{}
-	d.DNS, d.Certs = res, certs
+	vue := &fakeIPVue{}
+	d.DNS, d.Certs, d.IPVue = res, certs, vue
 	r, _, err := Audit(context.Background(), cfg, d, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -665,10 +667,26 @@ func TestAuditBranchement(t *testing.T) {
 	if strings.Join(certs.calls, ";") != ipPP+" koyo.example.org;"+ipPP+" waf-pilote.incubateur.ademe.dev" {
 		t.Fatalf("certificats : %v (brouillon, pas en service, et tacct, en prod, hors champ)", certs.calls)
 	}
+	if strings.Join(vue.calls, ";") != strings.Join(certs.calls, ";") {
+		t.Fatalf("/__waf/ip : %v", vue.calls)
+	}
 	if len(r.Ecarts) != 1 || !strings.Contains(r.Ecarts[0], "koyo : DNS : koyo.example.org résout vers 192.0.2.9") ||
-		!strings.Contains(strings.Join(r.Notes, "\n"), "WAF_OPS_PROVISION absente") {
+		!strings.Contains(strings.Join(r.Notes, "\n"), "WAF_OPS_PROVISION absente") ||
+		!strings.Contains(strings.Join(r.Notes, "\n"), "IP d'outils vue par /__waf/ip : 51.15.216.229") {
 		t.Fatalf("rapport : %v %v", r.Ecarts, r.Notes)
 	}
+
+	// Deux apps de la même VM qui ne voient pas la même IP.
+	n := 0
+	vue.rep = map[string]func() (int, string, error){ipPP: func() (int, string, error) {
+		n++
+		return 200, fmt.Sprintf("51.15.216.%d", n), nil
+	}}
+	r, _, err = Audit(context.Background(), cfg, d, nil)
+	if err != nil || !strings.Contains(strings.Join(r.Ecarts, "\n"), "/__waf/ip rend des IP différentes selon la VM ou l'app : 51.15.216.1, 51.15.216.2") {
+		t.Fatalf("IP différentes : %v %v", r.Ecarts, err)
+	}
+	d.IPVue = nil
 
 	// Plan branché, et contrôle sans réponse : écarts gardés, audit en échec.
 	cfg.Provision = &Provision{Project: "p", GithubApp: "g", VMs: map[string]ProvisionVM{"preprod": {Server: "s", Destination: "d"}}}
@@ -719,10 +737,10 @@ func TestSondeRouteurSNI(t *testing.T) {
 	if len(ecarts) != 0 {
 		t.Fatalf("écarts : %v", ecarts)
 	}
-	if strings.Join(snis, ",") != strings.Repeat("waf-pilote.osc-fr1.scalingo.io,", 3)+"waf-pilote.osc-fr1.scalingo.io" {
+	if strings.Join(snis, ",") != strings.Repeat("waf-pilote.osc-fr1.scalingo.io,", 5)+"waf-pilote.osc-fr1.scalingo.io" {
 		t.Fatalf("SNI : %v (l'origine pour chaque appel, hosts du visiteur compris)", snis)
 	}
-	if len(hosts) != 4 || hosts[2] != "waf-pilote.incubateur.ademe.dev" || hosts[3] != "10.9.8.7" {
+	if len(hosts) != 6 || hosts[2] != "waf-pilote.incubateur.ademe.dev" || hosts[3] != "10.9.8.7" || hosts[4] != hosts[2] || hosts[5] != hosts[3] {
 		t.Fatalf("Host : %v", hosts)
 	}
 
@@ -733,8 +751,44 @@ func TestSondeRouteurSNI(t *testing.T) {
 	} {
 		s, _ := sondeServerCerts(t, refus, p, func(*tls.ClientHelloInfo) tls.Certificate { return cert })
 		ecarts, _, _ := s.Sonder(context.Background(), "waf-pilote", "osc-fr1", []string{"waf-pilote.incubateur.ademe.dev"})
-		if len(ecarts) != 3 || !strings.Contains(ecarts[2], "host waf-pilote.incubateur.ademe.dev envoyé au routeur 192.0.2.10 : sans réponse : certificat refusé") {
+		if len(ecarts) != 4 || !strings.Contains(ecarts[2], "host waf-pilote.incubateur.ademe.dev envoyé au routeur 192.0.2.10 : sans réponse : certificat refusé") {
 			t.Fatalf("%s : %v", nom, ecarts)
 		}
+	}
+}
+
+func TestSondeChaqueRouteur(t *testing.T) {
+	var hosts []string
+	s, _ := sondeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		hosts = append(hosts, r.Host)
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(403)
+		fmt.Fprint(w, pageRefus)
+	})
+	dial := s.Dial
+	s.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == "192.0.2.10:443" {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: errors.New("connection refused")}
+		}
+		return dial(ctx, network, addr)
+	}
+	ecarts, notes, inc := s.Sonder(context.Background(), "waf-pilote", "osc-fr1", []string{"a.example.org", "b.example.org", "c.example.org"})
+	if len(ecarts) != 1 || !strings.Contains(ecarts[0], "host a.example.org envoyé au routeur 192.0.2.10 : sans réponse") || inc != 1 ||
+		!strings.Contains(strings.Join(notes, "\n"), "routeur 192.0.2.10 sans réponse, 2 autre(s) host(s) non sondés") {
+		t.Fatalf("routeur injoignable : %v %v %d", ecarts, notes, inc)
+	}
+	if strings.Join(hosts[2:], ",") != "a.example.org,b.example.org,c.example.org" {
+		t.Fatalf("l'autre routeur n'est pas sondé : %v", hosts)
+	}
+
+	s.Dial = dial
+	hosts = nil
+	var beaucoup []string
+	for i := range maxSondeHosts + 2 {
+		beaucoup = append(beaucoup, fmt.Sprintf("h%d.example.org", i))
+	}
+	ecarts, notes, _ = s.Sonder(context.Background(), "waf-pilote", "osc-fr1", beaucoup)
+	if len(ecarts) != 0 || len(hosts) != 2+2*maxSondeHosts || !strings.Contains(strings.Join(notes, "\n"), "2 host(s) au-delà de 10 non sondés aux IP du routeur") {
+		t.Fatalf("plafond : %d appels, %v %v", len(hosts), ecarts, notes)
 	}
 }

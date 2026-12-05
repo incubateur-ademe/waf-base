@@ -105,7 +105,7 @@ func Main(ctx context.Context, args []string, getenv func(string) string, stdout
 		return writeScopes(stdout, s)
 	}
 	fgp := NewFGPClient(cfg.FGP)
-	d := Deps{Coolify: cl, Scalingo: fgp, Origine: Sonde{}, DNS: net.DefaultResolver, Certs: TLSServi{}, Provision: cl, Domaines: fgp, Now: nowFunc}
+	d := Deps{Coolify: cl, Scalingo: fgp, Origine: Sonde{}, DNS: net.DefaultResolver, Certs: TLSServi{}, IPVue: IPServie{}, Provision: cl, Domaines: fgp, Now: nowFunc}
 	if cfg.Opt.CloudflareToken != "" {
 		cf, err := cloudflare.New(cfg.Opt.CloudflareToken)
 		if err != nil {
