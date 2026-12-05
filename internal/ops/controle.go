@@ -43,6 +43,7 @@ type Deps struct {
 	Origine    Origine
 	DNS        Resolver
 	Certs      Certificats
+	IPVue      VueIP
 	Provision  provision.API
 	Domaines   certs.Lecteur
 	Cloudflare cloudflare.Reader

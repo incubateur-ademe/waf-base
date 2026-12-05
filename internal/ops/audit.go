@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/incubateur-ademe/waf-base/internal/coolify"
@@ -60,6 +62,7 @@ func Audit(ctx context.Context, cfg Config, d Deps, curseurs map[string]time.Tim
 			return r, fusion(next, curseurs), coupe(ctx, i, len(apps))
 		}
 	}
+	var vues []netip.Addr
 	ips := map[string][]string{}
 	for _, v := range inv.VMs {
 		ips[v.Stage] = append(ips[v.Stage], v.IP)
@@ -80,6 +83,12 @@ func Audit(ctx context.Context, cfg Config, d Deps, curseurs map[string]time.Tim
 			x.ajout(a.Name, ecarts, notes)
 			n += inc
 		}
+		if d.IPVue != nil {
+			ecarts, notes, inc, v := ControleIPVue(ctx, d.IPVue, a, ips[a.Stage])
+			x.ajout(a.Name, ecarts, notes)
+			n += inc
+			vues = append(vues, v...)
+		}
 		if ctx.Err() != nil {
 			r.Notes = append(r.Notes, a.Name+" : audit coupé pendant ses DNS et certificats")
 			return r, fusion(next, curseurs), fmt.Errorf("audit coupé pendant les DNS et certificats de %s : %w", a.Name, ctx.Err())
@@ -87,6 +96,13 @@ func Audit(ctx context.Context, cfg Config, d Deps, curseurs map[string]time.Tim
 		incertains += n
 		r.Ecarts = append(r.Ecarts, x.Ecarts...)
 		r.Notes = append(r.Notes, x.Notes...)
+	}
+	switch u := ipVuesUniques(vues); len(u) {
+	case 0:
+	case 1:
+		r.Notes = append(r.Notes, "IP d'outils vue par /__waf/ip : "+u[0])
+	default:
+		r.Ecarts = append(r.Ecarts, "/__waf/ip rend des IP différentes selon la VM ou l'app : "+strings.Join(u, ", "))
 	}
 	switch {
 	case cfg.Provision == nil:
