@@ -17,6 +17,7 @@ const (
 	TacheCertificats = "certificats"
 	TacheGitHub      = "github"
 	TacheCloudflare  = "cloudflare"
+	TacheStatut      = "statut"
 
 	PeriodeCertificats = 24 * time.Hour
 	// Un passage avec des écarts (VM ou FGP sans réponse) est relancé sans
@@ -46,6 +47,8 @@ type Optionnelles struct {
 	CertsPoussee    bool
 	GitHub          *ghaudit.Config
 	CloudflareToken string
+	StatutAddr      string
+	StatutURL       string
 	Erreurs         map[string]string
 }
 
@@ -82,6 +85,11 @@ func chargerOptionnelles(getenv func(string) string, fgp FGP, state string) Opti
 		} else {
 			o.CloudflareToken = t
 		}
+	}
+	if addr, u, err := chargerStatut(getenv); err != nil {
+		o.Erreurs[TacheStatut] = err.Error()
+	} else {
+		o.StatutAddr, o.StatutURL = addr, u
 	}
 	return o
 }
