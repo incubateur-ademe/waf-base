@@ -47,6 +47,7 @@ apps:
     hosts: [quefairedemesdechets.incubateur.ademe.dev, lvao.incubateur.ademe.dev]
     host_header: visitor
     crs_plugins: []
+    live: true
   ngc-preprod:
     repo: incubateur-ademe/nosgestesclimat-app
     platform: scalingo
