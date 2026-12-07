@@ -2,6 +2,19 @@
 
 Ce qui change à l'exécution du WAF dans l'image `ghcr.io/incubateur-ademe/waf-base`, release par release. Tri et numérotation : section [Versions](README.md#versions) du README.
 
+## [2.1.0](https://github.com/incubateur-ademe/waf-base/compare/v2.0.0...v2.1.0) (2026-12-07)
+
+
+### Nouveautés
+
+* **render:** edge proxy pour un reverse proxy de la startup devant le WAF ([#31](https://github.com/incubateur-ademe/waf-base/issues/31)) ([461e0fc](https://github.com/incubateur-ademe/waf-base/commit/461e0fcc88032f531a9ac98fc6f1197e5ac79ccb))
+
+
+### Corrections
+
+* **deps:** OpenTelemetry en 1.47.0 (GO-2026-6974, GO-2026-6975) ([#29](https://github.com/incubateur-ademe/waf-base/issues/29)) ([43e6575](https://github.com/incubateur-ademe/waf-base/commit/43e657551e1ba82c3e646c38849ba0aba5831f13))
+* **deps:** paquets Alpine à jour, dont libcrypto3 3.5.10-r0 ([#34](https://github.com/incubateur-ademe/waf-base/issues/34)) ([d0bc12f](https://github.com/incubateur-ademe/waf-base/commit/d0bc12f75082a51aded7360166c13d7a4c65b4f1))
+
 ## 2.0.0 (2026-11-20)
 
 
