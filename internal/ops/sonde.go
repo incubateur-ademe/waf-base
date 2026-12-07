@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -19,7 +20,7 @@ import (
 const (
 	sondeTimeout = 15 * time.Second
 	maxSondeBody = 64 << 10
-	// Au-delà, les hosts suivants d'une app ne sont pas sondés à l'IP du routeur.
+	// Au-delà, les hosts suivants d'une app ne sont pas sondés aux IP du routeur.
 	maxSondeHosts = 10
 )
 
@@ -35,7 +36,7 @@ type Origine interface {
 
 // Sonde fait les trois appels de la section 3.5 du design : la racine de
 // l'URL Scalingo de l'app, un chemin aléatoire en POST, et chaque host de l'app
-// envoyé à l'IP du routeur. Dial et TLS ne servent qu'aux tests.
+// envoyé à chaque IP du routeur. Dial et TLS ne servent qu'aux tests.
 type Sonde struct {
 	Resolve func(ctx context.Context, host string) ([]string, error)
 	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -108,10 +109,10 @@ func (s Sonde) Sonder(ctx context.Context, app, region string, hosts []string) (
 	origin := app + "." + region + ".scalingo.io"
 	base := "https://" + origin
 	c := s.client("", "")
-	appel := func(cl *http.Client, method, u, quoi string) {
+	appel := func(cl *http.Client, method, u, quoi string) (sansReponse bool) {
 		msg, inc, detail := sonder(ctx, cl, method, u)
 		if msg == "" {
-			return
+			return false
 		}
 		ecarts = append(ecarts, quoi+" : "+msg)
 		if detail != "" {
@@ -120,6 +121,7 @@ func (s Sonde) Sonder(ctx context.Context, app, region string, hosts []string) (
 		if inc {
 			incertains++
 		}
+		return inc
 	}
 	appel(c, http.MethodGet, base+"/", "origine "+base+"/")
 	appel(c, http.MethodPost, base+cheminAleatoire(), "origine "+base+", POST sur un chemin aléatoire")
@@ -135,13 +137,21 @@ func (s Sonde) Sonder(ctx context.Context, app, region string, hosts []string) (
 		}
 		return ecarts, notes, incertains
 	}
-	cr := s.client(ips[0], origin)
-	for i, h := range hosts {
-		if i == maxSondeHosts {
-			notes = append(notes, fmt.Sprintf("%d host(s) au-delà de %d non sondés à l'IP du routeur", len(hosts)-maxSondeHosts, maxSondeHosts))
-			break
+	if len(hosts) > maxSondeHosts {
+		notes = append(notes, fmt.Sprintf("%d host(s) au-delà de %d non sondés aux IP du routeur", len(hosts)-maxSondeHosts, maxSondeHosts))
+		hosts = hosts[:maxSondeHosts]
+	}
+	// Chaque IP est un point d'entrée distinct du routeur : un Host forgé
+	// accepté par un seul d'entre eux ne se voit qu'en les sondant tous.
+	sort.Strings(ips)
+	for _, ip := range ips {
+		cr := s.client(ip, origin)
+		for i, h := range hosts {
+			if appel(cr, http.MethodGet, "https://"+h+"/", fmt.Sprintf("host %s envoyé au routeur %s", h, ip)) && i == 0 && len(hosts) > 1 {
+				notes = append(notes, fmt.Sprintf("routeur %s sans réponse, %d autre(s) host(s) non sondés", ip, len(hosts)-1))
+				break
+			}
 		}
-		appel(cr, http.MethodGet, "https://"+h+"/", fmt.Sprintf("host %s envoyé au routeur %s", h, ips[0]))
 	}
 	return ecarts, notes, incertains
 }
