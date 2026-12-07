@@ -20,7 +20,9 @@ RUN wget -q -O /tmp/gh.tgz "https://github.com/cli/cli/releases/download/v${GH_V
  && install -m 0755 "/tmp/gh_${GH_VERSION}_linux_amd64/bin/gh" /out/gh
 
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-RUN apk add --no-cache ca-certificates tini \
+# Les correctifs d'Alpine arrivent dans ses dépôts avant l'image alpine:3.24 : apk upgrade les prend au build.
+RUN apk upgrade --no-cache \
+ && apk add --no-cache ca-certificates tini \
  && adduser -D -H -u 10001 -h /var/lib/waf-ops waf-ops \
  && install -d -o waf-ops -m 0700 /var/lib/waf-ops
 COPY --from=build /out/wafgen /usr/bin/wafgen
