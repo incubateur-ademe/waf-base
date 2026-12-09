@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/incubateur-ademe/waf-base/v1/policy/waf.schema.json",
+  "$id": "https://raw.githubusercontent.com/incubateur-ademe/waf-base/main/policy/waf.schema.json",
   "title": "waf/waf.yaml",
   "description": "Contacts et rate limit d'une app. wafgen revérifie chaque borne.",
   "type": "object",
