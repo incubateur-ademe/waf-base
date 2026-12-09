@@ -90,6 +90,25 @@ func TestControleDNS(t *testing.T) {
 	if len(ecarts) != 1 || ecarts[0] != "DNS : ngc.waf.example.org résout vers 104.16.1.1, hors de les IP des VM du stage preprod" {
 		t.Fatalf("app edge proxy vers Cloudflare : %v", ecarts)
 	}
+	// edge_zones : contrôle host par host. Un host de la zone passe par
+	// Cloudflare seul, un host hors zone va droit aux VM.
+	res["cf.example.org"] = []string{"104.16.1.1"}
+	res["www.cf.example.org"] = []string{ipPP}
+	res["direct.example.net"] = []string{ipPP}
+	res["cdn.example.net"] = []string{"104.16.1.2"}
+	zones := inventory.App{Stage: "prod", Edge: render.EdgeCloudflare, EdgeZones: []string{"cf.example.org"},
+		Hosts: []string{"cf.example.org", "www.cf.example.org", "direct.example.net", "cdn.example.net"}}
+	ecarts, _, _ = ControleDNS(context.Background(), res, zones, []string{ipPP})
+	if len(ecarts) != 2 ||
+		ecarts[0] != "DNS : www.cf.example.org résout vers "+ipPP+", hors de Cloudflare (zone cf.example.org)" ||
+		ecarts[1] != "DNS : cdn.example.net résout vers 104.16.1.2, hors de les IP des VM du stage prod (host hors des edge_zones)" {
+		t.Fatalf("edge_zones : %v", ecarts)
+	}
+	res["www.cf.example.org"] = []string{"104.16.1.3"}
+	res["cdn.example.net"] = []string{ipPP}
+	if ecarts, _, _ = ControleDNS(context.Background(), res, zones, []string{ipPP}); len(ecarts) != 0 {
+		t.Fatalf("edge_zones conformes : %v", ecarts)
+	}
 	res["cdn.example.org"] = []string{"192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.5"}
 	ecarts, _, _ = ControleDNS(context.Background(), res, inventory.App{Stage: "preprod", Hosts: []string{"cdn.example.org"}}, []string{ipPP})
 	if len(ecarts) != 1 || !strings.Contains(ecarts[0], "192.0.2.1 192.0.2.2 192.0.2.3 et 2 autre(s)") {

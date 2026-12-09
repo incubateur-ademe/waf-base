@@ -46,9 +46,12 @@ const (
 )
 
 // ControleDNS : chaque host de l'app résout vers les IP des VM de son stage.
-// Une app en edge: cloudflare peut aussi résoudre vers les plages de
-// Cloudflare. Toute autre adresse, IPv6 comprise, envoie des visiteurs hors
-// du WAF. incertains compte les résolutions restées sans réponse.
+// Une app en edge: cloudflare avec edge_zones est contrôlée host par host : un
+// host d'une de ses zones résout vers Cloudflare seul, qui pose la règle
+// waf-edge-<app>, et un host hors zone vers les VM seules, puisque la règle ne
+// le vise pas. Sans edge_zones, chaque host peut résoudre vers l'un ou
+// l'autre. Toute autre adresse, IPv6 comprise, envoie des visiteurs hors du
+// WAF. incertains compte les résolutions restées sans réponse.
 func ControleDNS(ctx context.Context, res Resolver, a inventory.App, vmIPs []string) (ecarts, notes []string, incertains int) {
 	vms := map[netip.Addr]bool{}
 	for _, s := range vmIPs {
@@ -57,7 +60,19 @@ func ControleDNS(ctx context.Context, res Resolver, a inventory.App, vmIPs []str
 		}
 	}
 	edge := a.Edge == render.EdgeCloudflare
+	zoneDe := map[string]string{}
+	if edge {
+		for z, hs := range a.ZoneHosts() {
+			for _, h := range hs {
+				zoneDe[h] = z
+			}
+		}
+	}
+	parZone := edge && len(a.EdgeZones) > 0
 	for _, h := range a.Hosts {
+		zone := zoneDe[h]
+		okVM := !parZone || zone == ""
+		okCF := edge && (!parZone || zone != "")
 		lctx, cancel := context.WithTimeout(ctx, dnsTimeout)
 		addrs, err := res.LookupIPAddr(lctx, h)
 		cancel()
@@ -83,7 +98,7 @@ func ControleDNS(ctx context.Context, res Resolver, a inventory.App, vmIPs []str
 			if ip.Is4() {
 				v4 = true
 			}
-			if vms[ip] || (edge && inRanges(ip, cloudflareRanges)) {
+			if (okVM && vms[ip]) || (okCF && inRanges(ip, cloudflareRanges)) {
 				continue
 			}
 			hors = append(hors, ip.String())
@@ -91,9 +106,17 @@ func ControleDNS(ctx context.Context, res Resolver, a inventory.App, vmIPs []str
 		sort.Strings(hors)
 		switch {
 		case len(hors) > 0:
-			attendu := "les IP des VM du stage " + a.Stage
-			if edge {
-				attendu += " ou Cloudflare"
+			var attendu string
+			switch {
+			case okVM && okCF:
+				attendu = "les IP des VM du stage " + a.Stage + " ou Cloudflare"
+			case okCF:
+				attendu = "Cloudflare (zone " + zone + ")"
+			default:
+				attendu = "les IP des VM du stage " + a.Stage
+				if parZone {
+					attendu += " (host hors des edge_zones)"
+				}
 			}
 			cite := hors
 			if len(cite) > maxIPsCitees {
