@@ -21,6 +21,7 @@ apps:
     hosts: [tacct.ademe.fr, www.tacct.ademe.fr, facili-tacct.beta.gouv.fr, www.facili-tacct.beta.gouv.fr]
     canonical: tacct.ademe.fr
     edge: cloudflare
+    edge_zones: [tacct.ademe.fr]
     host_header: upstream
     crs_plugins: []
     live: true
@@ -29,6 +30,7 @@ apps:
     platform: scalingo
     hosts: [tacct.incubateur.ademe.dev, facili-tacct.incubateur.ademe.dev, preprod.tacct.ademe.fr]
     edge: cloudflare
+    edge_zones: [tacct.ademe.fr]
     host_header: upstream
     crs_plugins: []
     live: true
