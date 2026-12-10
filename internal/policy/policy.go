@@ -33,12 +33,13 @@ type Formes struct {
 		AllowedMethods []string `yaml:"allowed_methods"`
 	} `yaml:"config"`
 	Exclusions struct {
-		CheminsMaxParFamille int      `yaml:"chemins_max_par_famille"`
-		FamillesMaxParChemin int      `yaml:"familles_max_par_chemin"`
-		Collections          []string `yaml:"collections"`
-		RegexLitterauxMin    int      `yaml:"regex_litteraux_min"`
-		TypesDeContenu       []string `yaml:"types_de_contenu"`
-		MethodesChain        []string `yaml:"methodes_chain"`
+		CheminsMaxParFamille int              `yaml:"chemins_max_par_famille"`
+		FamillesMaxParChemin int              `yaml:"familles_max_par_chemin"`
+		Collections          []string         `yaml:"collections"`
+		RegexLitterauxMin    int              `yaml:"regex_litteraux_min"`
+		TypesDeContenu       []string         `yaml:"types_de_contenu"`
+		MethodesChain        []string         `yaml:"methodes_chain"`
+		RetraitsParEntete    map[string][]int `yaml:"retraits_par_entete"`
 	} `yaml:"exclusions"`
 	RateLimit struct {
 		PlafondMaxParSeconde int `yaml:"plafond_max_par_seconde"`

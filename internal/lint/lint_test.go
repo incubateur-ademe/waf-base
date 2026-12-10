@@ -70,6 +70,9 @@ func TestRefus(t *testing.T) {
 		{"retrait de 19110", "after.conf", why + `SecRuleUpdateTargetById 19110 "!ARGS:x"`, "hors de la plage excluable"},
 		{"plage sur deux familles", "before.conf", why + `SecRule REQUEST_FILENAME "@beginsWith /api/" "id:31001,phase:1,pass,nolog,ctl:ruleRemoveById=941000-942999"`, "deux familles"},
 		{"retrait sans chemin", "before.conf", why + `SecRule &REQUEST_HEADERS:X-Foo "@gt 0" "id:31001,phase:1,pass,nolog,ctl:ruleRemoveById=941100"`, "condition de chemin"},
+		{"Next-Action, règle non listée", "before.conf", why + `SecRule &REQUEST_HEADERS:Next-Action "@gt 0" "id:31001,phase:1,pass,nolog,ctl:ruleRemoveById=922120"`, "condition de chemin"},
+		{"Next-Action, plage", "before.conf", why + `SecRule &REQUEST_HEADERS:Next-Action "@gt 0" "id:31001,phase:1,pass,nolog,ctl:ruleRemoveById=922000-922999"`, "condition de chemin"},
+		{"922130 sous un autre en-tête", "before.conf", why + `SecRule &REQUEST_HEADERS:X-Foo "@gt 0" "id:31001,phase:1,pass,nolog,ctl:ruleRemoveById=922130"`, "condition de chemin"},
 		{"retrait sur la racine", "before.conf", why + `SecRule REQUEST_FILENAME "@beginsWith /" "id:31001,phase:1,pass,nolog,ctl:ruleRemoveById=941100"`, "différent de /"},
 		{"REQUEST_URI au lieu de FILENAME", "before.conf", why + `SecRule REQUEST_URI "@beginsWith /api/" "id:31001,phase:1,pass,nolog,ctl:ruleRemoveById=941100"`, "REQUEST_FILENAME"},
 		{"opérateur rx en exclusion", "before.conf", why + `SecRule REQUEST_FILENAME "@rx ^/api" "id:31001,phase:1,pass,nolog,ctl:ruleRemoveById=941100"`, "@beginsWith ou @streq"},
@@ -164,5 +167,20 @@ func TestAccepte(t *testing.T) {
 	}
 	if r.BlockingPL != 2 || r.DetectionPL != 3 {
 		t.Fatalf("PL lus : %d et %d", r.BlockingPL, r.DetectionPL)
+	}
+}
+
+// Retrait listé dans retraits_par_entete : sans chemin, et hors du compte des
+// chemins par famille (trois retraits de 922 par chemin restent possibles).
+func TestRetraitParEntete(t *testing.T) {
+	for _, h := range []string{"Next-Action", "next-action"} {
+		body := why + `SecRule &REQUEST_HEADERS:` + h + ` "@gt 0" "id:31001,phase:1,pass,nolog,t:none,ctl:ruleRemoveById=922130"` + "\n" +
+			why + `SecRule REQUEST_FILENAME "@streq /a" "id:31002,phase:1,pass,nolog,t:none,ctl:ruleRemoveById=922110"` + "\n" +
+			why + `SecRule REQUEST_FILENAME "@streq /b" "id:31003,phase:1,pass,nolog,t:none,ctl:ruleRemoveById=922110"` + "\n" +
+			why + `SecRule REQUEST_FILENAME "@streq /c" "id:31004,phase:1,pass,nolog,t:none,ctl:ruleRemoveById=922110"`
+		r := Tenant(tenantDir(t, map[string]string{"coraza/before.conf": body, "waf.yaml": "version: 1\n"}), pol(t), nil)
+		if errs := r.Errors(); len(errs) > 0 {
+			t.Fatalf("%s : refusé à tort : %v", h, errs)
+		}
 	}
 }

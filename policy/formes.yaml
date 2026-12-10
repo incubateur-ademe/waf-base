@@ -24,6 +24,14 @@ exclusions:
     - application/reports+json
     - application/x-ndjson
   methodes_chain: [GET, HEAD, POST, OPTIONS, PUT, PATCH, DELETE]
+  # Seuls retraits (ruleRemoveById) admis sous une condition d'en-tête, sans
+  # chemin : en-tête -> IDs, un par ctl. Le client pose l'en-tête, chaque entrée
+  # est donc un contournement assumé, réduit à une règle.
+  # 922130 : les Server Actions de formulaire de Next.js (en-tête Next-Action)
+  # nomment des champs « 1_$ACTION_1:0 », dont le « : » déclenche la règle sur
+  # chaque page qui en a. Exemple sur NGC.
+  retraits_par_entete:
+    Next-Action: [922130]
 rate_limit:
   # Borne de wafgen check ; wafgen run applique le plafond de l'app (WAF_CEILINGS).
   plafond_max_par_seconde: 1000
