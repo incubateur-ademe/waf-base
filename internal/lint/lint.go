@@ -601,6 +601,22 @@ func (l *linter) exclusion(in seclang.Instr, r seclang.Rule, acts []seclang.Acti
 	}
 }
 
+// retraitParEntete dit si l'ID est listé pour cet en-tête dans
+// retraits_par_entete : un seul ID, jamais une plage, nom d'en-tête comparé
+// sans la casse comme le fait HTTP.
+func (l *linter) retraitParEntete(header, val string) bool {
+	if !reDigits.MatchString(val) {
+		return false
+	}
+	id, _ := strconv.Atoi(val)
+	for h, ids := range l.pol.Formes.Exclusions.RetraitsParEntete {
+		if strings.EqualFold(h, header) && slices.Contains(ids, id) {
+			return true
+		}
+	}
+	return false
+}
+
 // ctl renvoie la famille touchée (« 941 » ou « tag:attack-xss ») et dit si la
 // règle est retirée en entier ; famille vide si le ctl ne retire rien.
 func (l *linter) ctl(in seclang.Instr, v string, c *cond) (string, bool) {
@@ -616,6 +632,12 @@ func (l *linter) ctl(in seclang.Instr, v string, c *cond) (string, bool) {
 		}
 		return "", false
 	case "ruleRemoveById":
+		// Retrait listé pour cet en-tête (retraits_par_entete) : valable sur
+		// tous les chemins, il n'entre pas dans le compte des familles par chemin.
+		if c.kind == "header" && l.retraitParEntete(c.header, val) {
+			l.idOrRange(in, val)
+			return "", false
+		}
 		if c.kind != "path" {
 			l.err(in.File, in.Line, "ruleRemoveById exige une condition de chemin")
 		}
