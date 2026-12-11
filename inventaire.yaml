@@ -1,6 +1,7 @@
 # Apps protégées, modifiable par ops seulement (CODEOWNERS). Section 5.7 du design.
 # canonical: <host>, optionnel, un des hosts de l'app, jamais dans defaults : ses autres hosts y sont redirigés en 301 (Cache-Control max-age=86400), après le WAF.
 # edge: cloudflare, optionnel, jamais dans defaults : si X-Ademe-Edge porte la variable d'équipe EDGE_SECRET_<APP> (à créer par ops), l'IP du visiteur est lue dans CF-Connecting-IP.
+# edge_zones : zones Cloudflare d'une app edge: cloudflare ; wafgen provision y pose la règle waf-edge-<app> sur les hosts de l'app de chaque zone, les autres hosts vont droit aux VM WAF.
 # edge: proxy, optionnel, jamais dans defaults : mêmes en-têtes et même EDGE_SECRET_<APP>, posés par un reverse proxy de la startup (nginx ou autre) au lieu de Cloudflare ; hosts internes qui résolvent vers les VM WAF du stage, sans edge_zones.
 # vms : VM WAF par nom (waf-<nom> en hostname, apps Coolify waf-<app>-<nom>), stage prod ou preprod, IP publique que le firewall des apps autorise.
 # stage: preprod, optionnel, jamais dans defaults : l'app tourne sur les VM du stage preprod ; prod par défaut.
