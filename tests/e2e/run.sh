@@ -131,15 +131,16 @@ check "le WAF répond encore après une ligne d'audit géante" "$(c -m 10 -o /de
 check "méthode TRACE refusée" "$(c -o /dev/null -w '%{http_code}' -X TRACE "$T/")" 403
 check "host inconnu : 421 du catch-all" "$(docker exec "$NET-waf" wget -S -qO- --header 'Host: autre.example.org' http://127.0.0.1:8080/ 2>&1 | grep -o 'HTTP/1.1 [0-9]*' | head -1)" "HTTP/1.1 421"
 
-c -o /dev/null -H 'Cookie: session=e2e-secret' "$T/e2e-log-acces?x=1"
+c -o /dev/null -A e2e-agent -H 'Cookie: session=e2e-secret' -H 'X-Api-Key: e2e-cle' "$T/e2e-log-acces?jeton=e2e-jeton&nu"
 c -o /dev/null "$T/__waf/healthz"
 docker exec "$NET-waf" wget -qO- --header "Host: $H" --header 'X-Forwarded-Proto: https' "http://127.0.0.1:8080/e2e-log-loopback" >/dev/null 2>&1 || true
 sleep 0.5
 acces=$(docker logs "$NET-waf" 2>&1 | grep '"logger":"http.log.access"')
-ligne=$(printf '%s\n' "$acces" | grep '"uri":"/e2e-log-acces?x=1"' | head -1)
+ligne=$(printf '%s\n' "$acces" | grep '"uri":"/e2e-log-acces?jeton=REDACTED&REDACTED"' | head -1)
 [ -n "$ligne" ] && ok "log d'accès d'une requête relayée par Traefik" || ko "log d'accès" "aucune ligne pour /e2e-log-acces"
 case "$ligne" in *"\"client_ip\":\"$ip\""*) ok "log d'accès : client_ip du visiteur ($ip)";; *) ko "client_ip du log d'accès" "$ligne";; esac
-case "$ligne" in *e2e-secret*) ko "Cookie masqué dans le log d'accès" "valeur journalisée";; *) ok "Cookie masqué dans le log d'accès";; esac
+case "$ligne" in *e2e-secret*|*e2e-cle*|*e2e-jeton*) ko "en-têtes et query masqués dans le log d'accès" "valeur journalisée";; *) ok "en-têtes et query masqués dans le log d'accès";; esac
+case "$ligne" in *'"user_agent":"e2e-agent"'*) ok "User-Agent dans le log d'accès";; *) ko "User-Agent dans le log d'accès" "$ligne";; esac
 printf '%s' "$acces" | grep -q '"uri":"/__waf/healthz"' && ko "log_skip de /__waf/healthz" "journalisé" || ok "/__waf/healthz hors du log d'accès"
 printf '%s' "$acces" | grep -q '"remote_ip":"127.0.0.1"' && ko "log_skip du loopback" "sondes journalisées" || ok "loopback (autotest, wget) hors du log d'accès"
 

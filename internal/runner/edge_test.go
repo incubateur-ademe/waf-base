@@ -300,18 +300,23 @@ func TestEdgeDansCaddy(t *testing.T) {
 	})
 
 	t.Run("logs de Caddy", func(t *testing.T) {
-		if st, _ := do("/coupe", noeud, secretFactice, "198.51.100.10"); st != 502 {
+		if st, _ := do("/coupe?jeton=s3cr3t-log&nu", noeud, secretFactice, "198.51.100.10"); st != 502 {
 			t.Fatalf("statut %d, 502 attendu", st)
 		}
 		var req string
 		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 			b, _ := os.ReadFile(filepath.Join(logs, "requetes.log"))
-			if req = string(b); strings.Contains(req, `"/coupe"`) {
+			if req = string(b); strings.Contains(req, `"/coupe?jeton=REDACTED&REDACTED"`) {
 				break
 			}
 		}
-		if !strings.Contains(req, `"/coupe"`) || !strings.Contains(req, `"client_ip":"198.51.100.10"`) || !strings.Contains(req, "Cf-Connecting-Ip") {
+		if !strings.Contains(req, `"/coupe?jeton=REDACTED&REDACTED"`) || !strings.Contains(req, `"client_ip":"198.51.100.10"`) || !strings.Contains(req, `"user_agent":"Go-http-client/`) {
 			t.Fatalf("log d'erreur du 502 absent ou incomplet :\n%s", req)
+		}
+		for _, fuite := range []string{"s3cr3t-log", "Cf-Connecting-Ip", `"headers"`, `"resp_headers"`} {
+			if strings.Contains(req, fuite) {
+				t.Errorf("%s dans le log :\n%s", fuite, req)
+			}
 		}
 		def, _ := os.ReadFile(filepath.Join(logs, "default.log"))
 		for nom, s := range map[string]string{"requetes": req, "default": string(def)} {

@@ -161,6 +161,28 @@
             {
               "handle": [
                 {
+                  "early": true,
+                  "handler": "log_append",
+                  "key": "user_agent",
+                  "value": "{http.request.header.User-Agent}"
+                },
+                {
+                  "early": true,
+                  "handler": "log_append",
+                  "key": "referer",
+                  "value": "{http.request.header.Referer}"
+                },
+                {
+                  "early": true,
+                  "handler": "log_append",
+                  "key": "content_type",
+                  "value": "{http.request.header.Content-Type}"
+                }
+              ]
+            },
+            {
+              "handle": [
+                {
                   "handler": "subroute",
                   "routes": [
                     {
@@ -489,7 +511,44 @@
       "requetes": {
         "encoder": {
           "fields": {
-            "request\u003eheaders\u003eX-Ademe-Edge": {
+            "referer": {
+              "filter": "multi_regexp",
+              "operations": [
+                {
+                  "regexp": "([?\u0026])([^=\u0026#]*)=[^\u0026#]*",
+                  "value": "${1}\u0001${2}"
+                },
+                {
+                  "regexp": "([?\u0026])[^\u0026#\\x01][^\u0026#]*",
+                  "value": "${1}REDACTED"
+                },
+                {
+                  "regexp": "\\x01([^\u0026#]*)",
+                  "value": "${1}=REDACTED"
+                }
+              ]
+            },
+            "request\u003eheaders": {
+              "filter": "delete"
+            },
+            "request\u003euri": {
+              "filter": "multi_regexp",
+              "operations": [
+                {
+                  "regexp": "([?\u0026])([^=\u0026#]*)=[^\u0026#]*",
+                  "value": "${1}\u0001${2}"
+                },
+                {
+                  "regexp": "([?\u0026])[^\u0026#\\x01][^\u0026#]*",
+                  "value": "${1}REDACTED"
+                },
+                {
+                  "regexp": "\\x01([^\u0026#]*)",
+                  "value": "${1}=REDACTED"
+                }
+              ]
+            },
+            "resp_headers": {
               "filter": "delete"
             }
           },

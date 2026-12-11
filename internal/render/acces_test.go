@@ -10,6 +10,8 @@ import (
 
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
+	"github.com/caddyserver/caddy/v2/modules/logging"
+	"go.uber.org/zap"
 )
 
 func TestLogAcces(t *testing.T) {
@@ -35,18 +37,18 @@ func TestLogAcces(t *testing.T) {
 	if srv.Logs == nil || len(*srv.Logs) != 0 {
 		t.Fatalf("log d'accès du serveur :8080 : %v", srv.Logs)
 	}
-	if len(srv.Routes) != 4 {
-		t.Fatalf("%d routes, attendu skips, site, 421", len(srv.Routes))
+	if len(srv.Routes) != 5 {
+		t.Fatalf("%d routes, attendu skips, en-têtes, site, 421", len(srv.Routes))
 	}
 	site, err := json.Marshal(mustSite(t, in))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got, want any
-	json.Unmarshal(srv.Routes[2], &got)
+	json.Unmarshal(srv.Routes[3], &got)
 	json.Unmarshal(site, &want)
 	if !reflect.DeepEqual(got, want) {
-		t.Fatal("la route du site doit suivre les deux routes de skip")
+		t.Fatal("la route du site doit suivre les routes du log d'accès")
 	}
 
 	var routes [2]struct {
@@ -61,6 +63,23 @@ func TestLogAcces(t *testing.T) {
 			t.Fatalf("route %d : %s", i, srv.Routes[i])
 		}
 	}
+	var entetes struct {
+		Match  []any            `json:"match"`
+		Handle []map[string]any `json:"handle"`
+	}
+	if err := json.Unmarshal(srv.Routes[2], &entetes); err != nil {
+		t.Fatal(err)
+	}
+	if entetes.Match != nil || len(entetes.Handle) != 3 {
+		t.Fatalf("route des en-têtes : %s", srv.Routes[2])
+	}
+	for i, k := range []string{"user_agent", "referer", "content_type"} {
+		h := entetes.Handle[i]
+		if h["handler"] != "log_append" || h["key"] != k || h["early"] != true {
+			t.Fatalf("en-tête %s : %v", k, h)
+		}
+	}
+
 	var ip caddyhttp.MatchRemoteIP
 	if err := json.Unmarshal(routes[0].Match[0]["remote_ip"], &ip); err != nil {
 		t.Fatal(err)
@@ -111,6 +130,55 @@ func TestLogAcces(t *testing.T) {
 	_, err = Caddy([]byte(`{"apps":{"http":{"servers":{"srv1":{"listen":[":8080"],"logs":{"skip_hosts":["x"]}}}}}}`), in)
 	if err == nil || !strings.Contains(err.Error(), "logs") {
 		t.Fatalf("bloc logs de la base écrasé : %v", err)
+	}
+}
+
+func TestMasqueQuery(t *testing.T) {
+	var log struct {
+		Logs map[string]struct {
+			Encoder struct {
+				Fields map[string]json.RawMessage `json:"fields"`
+			} `json:"encoder"`
+		} `json:"logs"`
+	}
+	b, _ := json.Marshal(edgeLogging())
+	if err := json.Unmarshal(b, &log); err != nil {
+		t.Fatal(err)
+	}
+	fields := log.Logs["requetes"].Encoder.Fields
+	for _, k := range []string{"request>headers", "resp_headers"} {
+		if string(fields[k]) != `{"filter":"delete"}` {
+			t.Fatalf("%s : %s", k, fields[k])
+		}
+	}
+	if string(fields["referer"]) != string(fields["request>uri"]) {
+		t.Fatal("referer et request>uri doivent avoir le même masque")
+	}
+	var f logging.MultiRegexpFilter
+	if err := json.Unmarshal(fields["request>uri"], &f); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := caddy.NewContext(caddy.Context{Context: context.Background()})
+	defer cancel()
+	if err := f.Provision(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]string{
+		"/":                                "/",
+		"/a/b":                             "/a/b",
+		"/?":                               "/?",
+		"/login?token=s3cr3t":              "/login?token=REDACTED",
+		"/r?a=1&b=&c=x=y":                  "/r?a=REDACTED&b=REDACTED&c=REDACTED",
+		"/r?eyJhbGciOi":                    "/r?REDACTED",
+		"/r?a&b&c=1":                       "/r?REDACTED&REDACTED&c=REDACTED",
+		"/r?=v":                            "/r?=REDACTED",
+		"https://x.fr/p?reset=abc&lang=fr": "https://x.fr/p?reset=REDACTED&lang=REDACTED",
+		"/r?x=%26tok%3D1&y":                "/r?x=REDACTED&REDACTED",
+	}
+	for in, want := range cases {
+		if got := f.Filter(zap.String("uri", in)).String; got != want {
+			t.Errorf("%s : %s, attendu %s", in, got, want)
+		}
 	}
 }
 
