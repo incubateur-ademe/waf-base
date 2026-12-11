@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/netip"
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -252,9 +254,9 @@ func edgeLoggingDe(t *testing.T, in *Input) {
 				Include []string `json:"include"`
 				Exclude []string `json:"exclude"`
 				Encoder struct {
-					Format string                       `json:"format"`
-					Wrap   map[string]string            `json:"wrap"`
-					Fields map[string]map[string]string `json:"fields"`
+					Format string                     `json:"format"`
+					Wrap   map[string]string          `json:"wrap"`
+					Fields map[string]json.RawMessage `json:"fields"`
 				} `json:"encoder"`
 			} `json:"logs"`
 		} `json:"logging"`
@@ -268,14 +270,22 @@ func edgeLoggingDe(t *testing.T, in *Input) {
 		t.Fatalf("logs : %+v", cfg.Logging.Logs)
 	}
 	e := req.Encoder
-	if e.Format != "filter" || e.Wrap["format"] != "json" || !reflect.DeepEqual(e.Fields, map[string]map[string]string{"request>headers>X-Ademe-Edge": {"filter": "delete"}}) {
+	if e.Format != "filter" || e.Wrap["format"] != "json" || !filtreDelete(e.Fields["request>headers"]) {
 		t.Fatalf("encodeur : %+v", e)
+	}
+	if k := slices.Sorted(maps.Keys(e.Fields)); !slices.Equal(k, []string{"referer", "request>headers", "request>uri", "resp_headers"}) {
+		t.Fatalf("champs filtrés : %v", k)
 	}
 
 	_, err = Caddy([]byte(`{"logging":{"logs":{}},"apps":{"http":{"servers":{"srv1":{"listen":[":8080"]}}}}}`), in)
 	if err == nil || !strings.Contains(err.Error(), "logging") {
 		t.Fatalf("bloc logging de la base écrasé : %v", err)
 	}
+}
+
+func filtreDelete(b json.RawMessage) bool {
+	var f map[string]any
+	return json.Unmarshal(b, &f) == nil && reflect.DeepEqual(f, map[string]any{"filter": "delete"})
 }
 
 func TestEdgeRefuse(t *testing.T) {

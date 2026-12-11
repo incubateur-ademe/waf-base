@@ -123,7 +123,79 @@
           "listen": [
             ":8080"
           ],
+          "logs": {
+            "logger_names": {
+              "facili-tacct.beta.gouv.fr": [
+                ""
+              ],
+              "tacct.ademe.fr": [
+                ""
+              ],
+              "www.facili-tacct.beta.gouv.fr": [
+                ""
+              ],
+              "www.tacct.ademe.fr": [
+                ""
+              ]
+            },
+            "skip_unmapped_hosts": true
+          },
           "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "vars",
+                  "log_skip": true
+                }
+              ],
+              "match": [
+                {
+                  "remote_ip": {
+                    "ranges": [
+                      "127.0.0.0/8",
+                      "::1/128"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "handle": [
+                {
+                  "handler": "vars",
+                  "log_skip": true
+                }
+              ],
+              "match": [
+                {
+                  "path": [
+                    "/__waf/healthz"
+                  ]
+                }
+              ]
+            },
+            {
+              "handle": [
+                {
+                  "early": true,
+                  "handler": "log_append",
+                  "key": "user_agent",
+                  "value": "{http.request.header.User-Agent}"
+                },
+                {
+                  "early": true,
+                  "handler": "log_append",
+                  "key": "referer",
+                  "value": "{http.request.header.Referer}"
+                },
+                {
+                  "early": true,
+                  "handler": "log_append",
+                  "key": "content_type",
+                  "value": "{http.request.header.Content-Type}"
+                }
+              ]
+            },
             {
               "handle": [
                 {
@@ -455,7 +527,44 @@
       "requetes": {
         "encoder": {
           "fields": {
-            "request\u003eheaders\u003eX-Ademe-Edge": {
+            "referer": {
+              "filter": "multi_regexp",
+              "operations": [
+                {
+                  "regexp": "(^[^?]*(?:\\?|$))|([A-Za-z_][A-Za-z0-9_.\\[\\]-]{0,39}=)[^=\u0026][^\u0026]*|[^\u0026]+",
+                  "value": "${1}${2}\u0001"
+                },
+                {
+                  "regexp": "^([^?\\x01]*\\??)\\x01",
+                  "value": "${1}"
+                },
+                {
+                  "regexp": "\\x01",
+                  "value": "REDACTED"
+                }
+              ]
+            },
+            "request\u003eheaders": {
+              "filter": "delete"
+            },
+            "request\u003euri": {
+              "filter": "multi_regexp",
+              "operations": [
+                {
+                  "regexp": "(^[^?]*(?:\\?|$))|([A-Za-z_][A-Za-z0-9_.\\[\\]-]{0,39}=)[^=\u0026][^\u0026]*|[^\u0026]+",
+                  "value": "${1}${2}\u0001"
+                },
+                {
+                  "regexp": "^([^?\\x01]*\\??)\\x01",
+                  "value": "${1}"
+                },
+                {
+                  "regexp": "\\x01",
+                  "value": "REDACTED"
+                }
+              ]
+            },
+            "resp_headers": {
               "filter": "delete"
             }
           },
