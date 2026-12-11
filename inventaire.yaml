@@ -45,7 +45,6 @@ apps:
   qfdmod-preprod:
     repo: incubateur-ademe/quefairedemesobjets
     platform: scalingo
-    branch: feat/waf-incubateur
     hosts: [quefairedemesdechets.incubateur.ademe.dev, lvao.incubateur.ademe.dev]
     host_header: visitor
     crs_plugins: []
