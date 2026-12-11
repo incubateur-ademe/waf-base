@@ -123,7 +123,41 @@
           "listen": [
             ":8080"
           ],
+          "logs": {},
           "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "vars",
+                  "log_skip": true
+                }
+              ],
+              "match": [
+                {
+                  "remote_ip": {
+                    "ranges": [
+                      "127.0.0.0/8",
+                      "::1/128"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "handle": [
+                {
+                  "handler": "vars",
+                  "log_skip": true
+                }
+              ],
+              "match": [
+                {
+                  "path": [
+                    "/__waf/healthz"
+                  ]
+                }
+              ]
+            },
             {
               "handle": [
                 {

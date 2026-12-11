@@ -131,6 +131,18 @@ check "le WAF répond encore après une ligne d'audit géante" "$(c -m 10 -o /de
 check "méthode TRACE refusée" "$(c -o /dev/null -w '%{http_code}' -X TRACE "$T/")" 403
 check "host inconnu : 421 du catch-all" "$(docker exec "$NET-waf" wget -S -qO- --header 'Host: autre.example.org' http://127.0.0.1:8080/ 2>&1 | grep -o 'HTTP/1.1 [0-9]*' | head -1)" "HTTP/1.1 421"
 
+c -o /dev/null -H 'Cookie: session=e2e-secret' "$T/e2e-log-acces?x=1"
+c -o /dev/null "$T/__waf/healthz"
+docker exec "$NET-waf" wget -qO- --header "Host: $H" --header 'X-Forwarded-Proto: https' "http://127.0.0.1:8080/e2e-log-loopback" >/dev/null 2>&1 || true
+sleep 0.5
+acces=$(docker logs "$NET-waf" 2>&1 | grep '"logger":"http.log.access"')
+ligne=$(printf '%s\n' "$acces" | grep '"uri":"/e2e-log-acces?x=1"' | head -1)
+[ -n "$ligne" ] && ok "log d'accès d'une requête relayée par Traefik" || ko "log d'accès" "aucune ligne pour /e2e-log-acces"
+case "$ligne" in *"\"client_ip\":\"$ip\""*) ok "log d'accès : client_ip du visiteur ($ip)";; *) ko "client_ip du log d'accès" "$ligne";; esac
+case "$ligne" in *e2e-secret*) ko "Cookie masqué dans le log d'accès" "valeur journalisée";; *) ok "Cookie masqué dans le log d'accès";; esac
+printf '%s' "$acces" | grep -q '"uri":"/__waf/healthz"' && ko "log_skip de /__waf/healthz" "journalisé" || ok "/__waf/healthz hors du log d'accès"
+printf '%s' "$acces" | grep -q '"remote_ip":"127.0.0.1"' && ko "log_skip du loopback" "sondes journalisées" || ok "loopback (autotest, wget) hors du log d'accès"
+
 check "accès en clair par le port 80 : 301 de Caddy vers https" "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: $H" "http://127.0.0.1:$P80/x?y=1")" "301 https://$H/x?y=1"
 hdr=$(c -I "$T/")
 case "$hdr" in *"Server:"*) ko "en-tête Server retiré" "présent";; *) ok "en-tête Server retiré";; esac

@@ -1,0 +1,124 @@
+package render
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/caddyserver/caddy/v2"
+	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
+)
+
+func TestLogAcces(t *testing.T) {
+	in := testInput(tacctHosts, "tacct.ademe.fr", "upstream")
+	b, err := Caddy([]byte(`{"apps":{"http":{"servers":{"srv1":{"listen":[":8080"],"routes":[{"handle":[{"handler":"static_response","status_code":421}]}]}}}}}`), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Apps struct {
+			HTTP struct {
+				Servers map[string]struct {
+					Logs   *map[string]any   `json:"logs"`
+					Routes []json.RawMessage `json:"routes"`
+				} `json:"servers"`
+			} `json:"http"`
+		} `json:"apps"`
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	srv := cfg.Apps.HTTP.Servers["srv1"]
+	if srv.Logs == nil || len(*srv.Logs) != 0 {
+		t.Fatalf("log d'accès du serveur :8080 : %v", srv.Logs)
+	}
+	if len(srv.Routes) != 4 {
+		t.Fatalf("%d routes, attendu skips, site, 421", len(srv.Routes))
+	}
+	site, err := json.Marshal(mustSite(t, in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, want any
+	json.Unmarshal(srv.Routes[2], &got)
+	json.Unmarshal(site, &want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("la route du site doit suivre les deux routes de skip")
+	}
+
+	var routes [2]struct {
+		Match  []map[string]json.RawMessage `json:"match"`
+		Handle []map[string]any             `json:"handle"`
+	}
+	for i := range routes {
+		if err := json.Unmarshal(srv.Routes[i], &routes[i]); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(routes[i].Handle, []map[string]any{{"handler": "vars", "log_skip": true}}) {
+			t.Fatalf("route %d : %s", i, srv.Routes[i])
+		}
+	}
+	var ip caddyhttp.MatchRemoteIP
+	if err := json.Unmarshal(routes[0].Match[0]["remote_ip"], &ip); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := caddy.NewContext(caddy.Context{Context: context.Background()})
+	defer cancel()
+	if err := ip.Provision(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var path caddyhttp.MatchPath
+	if err := json.Unmarshal(routes[1].Match[0]["path"], &path); err != nil {
+		t.Fatal(err)
+	}
+	if err := path.Provision(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		pair, uri string
+		skip      bool
+	}{
+		{"127.0.0.1:41000", "/", true},
+		{"[::1]:41000", "/", true},
+		{"172.30.0.2:41000", "/", false},
+		{"172.30.0.2:41000", "/?waf_nonce=abc", false},
+		{"172.30.0.2:41000", "/__waf/healthz", true},
+		{"172.30.0.2:41000", "/__waf/ip", false},
+	}
+	for _, c := range cases {
+		r, _ := http.NewRequest("GET", "http://tacct.ademe.fr"+c.uri, nil)
+		r.RemoteAddr = c.pair
+		repl := caddy.NewReplacer()
+		ctx := context.WithValue(r.Context(), caddy.ReplacerCtxKey, repl)
+		ctx = context.WithValue(ctx, caddyhttp.VarsCtxKey, map[string]any{})
+		r = r.WithContext(ctx)
+		a, err := ip.MatchWithError(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := path.MatchWithError(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (a || p) != c.skip {
+			t.Fatalf("%s %s : skip %v, attendu %v", c.pair, c.uri, a || p, c.skip)
+		}
+	}
+
+	_, err = Caddy([]byte(`{"apps":{"http":{"servers":{"srv1":{"listen":[":8080"],"logs":{"skip_hosts":["x"]}}}}}}`), in)
+	if err == nil || !strings.Contains(err.Error(), "logs") {
+		t.Fatalf("bloc logs de la base écrasé : %v", err)
+	}
+}
+
+func mustSite(t *testing.T, in *Input) obj {
+	t.Helper()
+	r, err := SiteRoute(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}

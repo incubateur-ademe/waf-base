@@ -352,6 +352,17 @@ func edgeStrip() obj {
 	return obj{"handle": []any{obj{"handler": "headers", "request": obj{"delete": []string{"X-Ademe-Edge"}}}}}
 }
 
+// accessLogSkips sort du log d'accès l'autotest de wafgen run, seul client du
+// loopback alors qu'en service le pair est toujours Traefik. Le nonce de
+// l'autotest n'est pas un critère, un visiteur peut le poser.
+func accessLogSkips() []any {
+	skip := []any{obj{"handler": "vars", "log_skip": true}}
+	return []any{
+		obj{"match": []any{obj{"remote_ip": obj{"ranges": []string{"127.0.0.0/8", "::1/128"}}}}, "handle": skip},
+		obj{"match": []any{obj{"path": []string{"/__waf/healthz"}}}, "handle": skip},
+	}
+}
+
 // edgeLogging retire X-Ademe-Edge des logs d'erreur et d'accès de Caddy, qui
 // copient les en-têtes de la requête avant le premier handler : un 502 de
 // l'origine journaliserait sinon le secret, qu'il vienne de Cloudflare ou du
@@ -477,7 +488,11 @@ func Caddy(base []byte, in *Input) ([]byte, error) {
 		return nil, err
 	}
 	existing, _ := srv["routes"].([]any)
-	srv["routes"] = append([]any{route}, existing...)
+	srv["routes"] = append(append(accessLogSkips(), route), existing...)
+	if _, ok := srv["logs"]; ok {
+		return nil, fmt.Errorf("conf de base : bloc logs inattendu sur le serveur :8080")
+	}
+	srv["logs"] = obj{}
 	if _, ok := cfg["logging"]; ok {
 		return nil, fmt.Errorf("conf de base : bloc logging inattendu, le filtre de X-Ademe-Edge le remplacerait")
 	}
