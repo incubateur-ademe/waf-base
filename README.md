@@ -120,7 +120,9 @@ Il écrira alors ce digest dans la variable `WAF_BASE` de waf-preprod et redépl
 ## Développement
 
 ```sh
-go vet ./... && go test ./...
+go vet ./... && go test ./... && tests/vuln/govulncheck.sh
 docker build -t waf-base:local .
 tests/e2e/run.sh waf-base:local
 ```
+
+`tests/vuln/govulncheck.sh` (jq requis) échoue sur toute vulnérabilité appelée hors de `tests/vuln/ignorees.txt`, et sur toute ligne de ce fichier que govulncheck ne signale plus. Une entrée n'y entre que sans correctif publié et hors d'atteinte en service, motif à l'appui.
