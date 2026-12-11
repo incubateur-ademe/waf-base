@@ -53,6 +53,7 @@ apps:
   ngc-preprod:
     repo: incubateur-ademe/nosgestesclimat-app
     platform: scalingo
+    branch: feat/waf-preprod
     hosts: [ngc-preprod.incubateur.ademe.dev]
     host_header: upstream
     edge: proxy
@@ -61,6 +62,7 @@ apps:
   ngc-prod:
     repo: incubateur-ademe/nosgestesclimat-app
     platform: scalingo
+    branch: feat/waf-prod
     hosts: [waf.nosgestesclimat.fr]
     host_header: upstream
     edge: proxy
