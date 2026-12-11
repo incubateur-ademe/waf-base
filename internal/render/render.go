@@ -352,10 +352,49 @@ func edgeStrip() obj {
 	return obj{"handle": []any{obj{"handler": "headers", "request": obj{"delete": []string{"X-Ademe-Edge"}}}}}
 }
 
-// edgeLogging retire X-Ademe-Edge des logs d'erreur et d'accès de Caddy, qui
-// copient les en-têtes de la requête avant le premier handler : un 502 de
-// l'origine journaliserait sinon le secret, qu'il vienne de Cloudflare ou du
-// proxy de la startup. Posé pour toute app, comme edgeStrip.
+// accessLogRoutes sort du log d'accès l'autotest de wafgen run, seul client du
+// loopback alors qu'en service le pair est toujours Traefik. Le nonce de
+// l'autotest n'est pas un critère, un visiteur peut le poser. Les en-têtes de
+// la requête ne sont journalisés que par cette liste blanche, en early pour
+// qu'une erreur d'un handler suivant ne les perde pas.
+func accessLogRoutes() []any {
+	skip := []any{obj{"handler": "vars", "log_skip": true}}
+	var appends []any
+	for _, h := range []struct{ key, header string }{
+		{"user_agent", "User-Agent"},
+		{"referer", "Referer"},
+		{"content_type", "Content-Type"},
+	} {
+		appends = append(appends, obj{"handler": "log_append", "key": h.key, "value": "{http.request.header." + h.header + "}", "early": true})
+	}
+	return []any{
+		obj{"match": []any{obj{"remote_ip": obj{"ranges": []string{"127.0.0.0/8", "::1/128"}}}}, "handle": skip},
+		obj{"match": []any{obj{"path": []string{"/__waf/healthz"}}}, "handle": skip},
+		obj{"handle": appends},
+	}
+}
+
+// queryMask masque la query et ne touche pas au chemin. Un segment ne garde son
+// nom que sous la forme nom=valeur, avec un nom court de caractères de nom et une
+// valeur qui ne commence pas par = : un jeton base64 et son padding (?dGVzdA==)
+// est masqué en entier. RE2 n'a ni lookbehind ni remplacement conditionnel : la
+// première passe consomme le chemin en premier, puis chaque segment depuis son
+// début, et pose un marqueur \x01 ; la deuxième retire celui du chemin, la
+// troisième remplace les autres.
+func queryMask() obj {
+	return obj{"filter": "multi_regexp", "operations": []any{
+		obj{"regexp": `(^[^?]*(?:\?|$))|([A-Za-z_][A-Za-z0-9_.\[\]-]{0,39}=)[^=&][^&]*|[^&]+`, "value": "${1}${2}\x01"},
+		obj{"regexp": `^([^?\x01]*\??)\x01`, "value": "${1}"},
+		obj{"regexp": `\x01`, "value": "REDACTED"},
+	}}
+}
+
+// edgeLogging filtre les logs d'erreur et d'accès de Caddy, qui copient les
+// en-têtes de la requête avant le premier handler. Tous les en-têtes sont
+// retirés, X-Ademe-Edge compris : un 502 de l'origine journaliserait sinon le
+// secret, qu'il vienne de Cloudflare ou du proxy de la startup. Ceux qui
+// servent à l'enquête reviennent par accessLogRoutes. Posé pour toute app,
+// comme edgeStrip.
 func edgeLogging() obj {
 	names := []string{"http.log.access", "http.log.error"}
 	return obj{"logs": obj{
@@ -365,7 +404,12 @@ func edgeLogging() obj {
 			"encoder": obj{
 				"format": "filter",
 				"wrap":   obj{"format": "json"},
-				"fields": obj{"request>headers>X-Ademe-Edge": obj{"filter": "delete"}},
+				"fields": obj{
+					"request>headers": obj{"filter": "delete"},
+					"resp_headers":    obj{"filter": "delete"},
+					"request>uri":     queryMask(),
+					"referer":         queryMask(),
+				},
 			},
 		},
 	}}
@@ -477,7 +521,15 @@ func Caddy(base []byte, in *Input) ([]byte, error) {
 		return nil, err
 	}
 	existing, _ := srv["routes"].([]any)
-	srv["routes"] = append([]any{route}, existing...)
+	srv["routes"] = append(append(accessLogRoutes(), route), existing...)
+	if _, ok := srv["logs"]; ok {
+		return nil, fmt.Errorf("conf de base : bloc logs inattendu sur le serveur :8080")
+	}
+	loggers := obj{}
+	for _, h := range in.Hosts {
+		loggers[h] = []string{""}
+	}
+	srv["logs"] = obj{"logger_names": loggers, "skip_unmapped_hosts": true}
 	if _, ok := cfg["logging"]; ok {
 		return nil, fmt.Errorf("conf de base : bloc logging inattendu, le filtre de X-Ademe-Edge le remplacerait")
 	}

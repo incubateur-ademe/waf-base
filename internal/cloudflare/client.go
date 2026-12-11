@@ -72,7 +72,7 @@ func (e *HTTPError) Error() string {
 		msg += ", codes " + strings.Join(cs, ", ")
 	}
 	if e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden {
-		msg += " : jeton refusé ou permission absente (Zone Read, Transform Rules Edit, lecture des Rulesets)"
+		msg += " : jeton refusé ou permission absente (Zone Read, Transform Rules Edit)"
 	}
 	return msg
 }
