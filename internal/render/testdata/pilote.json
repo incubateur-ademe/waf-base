@@ -123,7 +123,14 @@
           "listen": [
             ":8080"
           ],
-          "logs": {},
+          "logs": {
+            "logger_names": {
+              "waf-pilote.incubateur.ademe.dev": [
+                ""
+              ]
+            },
+            "skip_unmapped_hosts": true
+          },
           "routes": [
             {
               "handle": [
@@ -446,16 +453,16 @@
               "filter": "multi_regexp",
               "operations": [
                 {
-                  "regexp": "([?\u0026])([^=\u0026#]*)=[^\u0026#]*",
-                  "value": "${1}\u0001${2}"
+                  "regexp": "(^[^?]*(?:\\?|$))|([A-Za-z_][A-Za-z0-9_.\\[\\]-]{0,39}=)[^=\u0026][^\u0026]*|[^\u0026]+",
+                  "value": "${1}${2}\u0001"
                 },
                 {
-                  "regexp": "([?\u0026])[^\u0026#\\x01][^\u0026#]*",
-                  "value": "${1}REDACTED"
+                  "regexp": "^([^?\\x01]*\\??)\\x01",
+                  "value": "${1}"
                 },
                 {
-                  "regexp": "\\x01([^\u0026#]*)",
-                  "value": "${1}=REDACTED"
+                  "regexp": "\\x01",
+                  "value": "REDACTED"
                 }
               ]
             },
@@ -466,16 +473,16 @@
               "filter": "multi_regexp",
               "operations": [
                 {
-                  "regexp": "([?\u0026])([^=\u0026#]*)=[^\u0026#]*",
-                  "value": "${1}\u0001${2}"
+                  "regexp": "(^[^?]*(?:\\?|$))|([A-Za-z_][A-Za-z0-9_.\\[\\]-]{0,39}=)[^=\u0026][^\u0026]*|[^\u0026]+",
+                  "value": "${1}${2}\u0001"
                 },
                 {
-                  "regexp": "([?\u0026])[^\u0026#\\x01][^\u0026#]*",
-                  "value": "${1}REDACTED"
+                  "regexp": "^([^?\\x01]*\\??)\\x01",
+                  "value": "${1}"
                 },
                 {
-                  "regexp": "\\x01([^\u0026#]*)",
-                  "value": "${1}=REDACTED"
+                  "regexp": "\\x01",
+                  "value": "REDACTED"
                 }
               ]
             },

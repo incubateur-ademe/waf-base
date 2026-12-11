@@ -374,15 +374,18 @@ func accessLogRoutes() []any {
 	}
 }
 
-// queryMask masque la valeur de chaque paramètre de la query et garde son nom.
-// RE2 n'a ni lookahead ni remplacement conditionnel : la première passe marque
-// d'un \x01 les paramètres nommés, la deuxième masque en entier les segments
-// non marqués (?<jeton> sans =), la troisième rend les noms marqués.
+// queryMask masque la query et ne touche pas au chemin. Un segment ne garde son
+// nom que sous la forme nom=valeur, avec un nom court de caractères de nom et une
+// valeur qui ne commence pas par = : un jeton base64 et son padding (?dGVzdA==)
+// est masqué en entier. RE2 n'a ni lookbehind ni remplacement conditionnel : la
+// première passe consomme le chemin en premier, puis chaque segment depuis son
+// début, et pose un marqueur \x01 ; la deuxième retire celui du chemin, la
+// troisième remplace les autres.
 func queryMask() obj {
 	return obj{"filter": "multi_regexp", "operations": []any{
-		obj{"regexp": `([?&])([^=&#]*)=[^&#]*`, "value": "${1}\x01${2}"},
-		obj{"regexp": `([?&])[^&#\x01][^&#]*`, "value": "${1}REDACTED"},
-		obj{"regexp": `\x01([^&#]*)`, "value": "${1}=REDACTED"},
+		obj{"regexp": `(^[^?]*(?:\?|$))|([A-Za-z_][A-Za-z0-9_.\[\]-]{0,39}=)[^=&][^&]*|[^&]+`, "value": "${1}${2}\x01"},
+		obj{"regexp": `^([^?\x01]*\??)\x01`, "value": "${1}"},
+		obj{"regexp": `\x01`, "value": "REDACTED"},
 	}}
 }
 
@@ -522,7 +525,11 @@ func Caddy(base []byte, in *Input) ([]byte, error) {
 	if _, ok := srv["logs"]; ok {
 		return nil, fmt.Errorf("conf de base : bloc logs inattendu sur le serveur :8080")
 	}
-	srv["logs"] = obj{}
+	loggers := obj{}
+	for _, h := range in.Hosts {
+		loggers[h] = []string{""}
+	}
+	srv["logs"] = obj{"logger_names": loggers, "skip_unmapped_hosts": true}
 	if _, ok := cfg["logging"]; ok {
 		return nil, fmt.Errorf("conf de base : bloc logging inattendu, le filtre de X-Ademe-Edge le remplacerait")
 	}

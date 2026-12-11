@@ -24,7 +24,10 @@ func TestLogAcces(t *testing.T) {
 		Apps struct {
 			HTTP struct {
 				Servers map[string]struct {
-					Logs   *map[string]any   `json:"logs"`
+					Logs *struct {
+						LoggerNames  map[string][]string `json:"logger_names"`
+						SkipUnmapped bool                `json:"skip_unmapped_hosts"`
+					} `json:"logs"`
 					Routes []json.RawMessage `json:"routes"`
 				} `json:"servers"`
 			} `json:"http"`
@@ -34,8 +37,13 @@ func TestLogAcces(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := cfg.Apps.HTTP.Servers["srv1"]
-	if srv.Logs == nil || len(*srv.Logs) != 0 {
-		t.Fatalf("log d'accès du serveur :8080 : %v", srv.Logs)
+	if srv.Logs == nil || !srv.Logs.SkipUnmapped || len(srv.Logs.LoggerNames) != len(in.Hosts) {
+		t.Fatalf("log d'accès du serveur :8080 : %+v", srv.Logs)
+	}
+	for _, h := range in.Hosts {
+		if !reflect.DeepEqual(srv.Logs.LoggerNames[h], []string{""}) {
+			t.Fatalf("host %s absent du log d'accès : %+v", h, srv.Logs.LoggerNames)
+		}
 	}
 	if len(srv.Routes) != 5 {
 		t.Fatalf("%d routes, attendu skips, en-têtes, site, 421", len(srv.Routes))
@@ -45,8 +53,12 @@ func TestLogAcces(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got, want any
-	json.Unmarshal(srv.Routes[3], &got)
-	json.Unmarshal(site, &want)
+	if err := json.Unmarshal(srv.Routes[3], &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(site, &want); err != nil {
+		t.Fatal(err)
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("la route du site doit suivre les routes du log d'accès")
 	}
@@ -164,16 +176,24 @@ func TestMasqueQuery(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := map[string]string{
-		"/":                                "/",
-		"/a/b":                             "/a/b",
-		"/?":                               "/?",
-		"/login?token=s3cr3t":              "/login?token=REDACTED",
-		"/r?a=1&b=&c=x=y":                  "/r?a=REDACTED&b=REDACTED&c=REDACTED",
-		"/r?eyJhbGciOi":                    "/r?REDACTED",
-		"/r?a&b&c=1":                       "/r?REDACTED&REDACTED&c=REDACTED",
-		"/r?=v":                            "/r?=REDACTED",
-		"https://x.fr/p?reset=abc&lang=fr": "https://x.fr/p?reset=REDACTED&lang=REDACTED",
-		"/r?x=%26tok%3D1&y":                "/r?x=REDACTED&REDACTED",
+		"/":                                    "/",
+		"/a/b":                                 "/a/b",
+		"/?":                                   "/?",
+		"/login?token=s3cr3t":                  "/login?token=REDACTED",
+		"/r?a=1&b=&c=x=y":                      "/r?a=REDACTED&REDACTED&c=REDACTED",
+		"/r?eyJhbGciOi":                        "/r?REDACTED",
+		"/r?a&b&c=1":                           "/r?REDACTED&REDACTED&c=REDACTED",
+		"/r?=v":                                "/r?REDACTED",
+		"/p?dGVzdA==":                          "/p?REDACTED",
+		"/p?a=dGVzdA==":                        "/p?a=REDACTED",
+		"/p?x=1#tok":                           "/p?x=REDACTED",
+		"/p?#secret":                           "/p?REDACTED",
+		"/a&tok=1/b":                           "/a&tok=1/b",
+		"/a&b=1/c?d=2":                         "/a&b=1/c?d=REDACTED",
+		"/p?a=b?c=d":                           "/p?a=REDACTED",
+		"/p?" + strings.Repeat("n", 41) + "=1": "/p?REDACTED",
+		"https://x.fr/p?reset=abc&lang=fr":     "https://x.fr/p?reset=REDACTED&lang=REDACTED",
+		"/r?x=%26tok%3D1&y":                    "/r?x=REDACTED&REDACTED",
 	}
 	for in, want := range cases {
 		if got := f.Filter(zap.String("uri", in)).String; got != want {
