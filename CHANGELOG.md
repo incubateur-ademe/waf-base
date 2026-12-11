@@ -2,6 +2,18 @@
 
 Ce qui change à l'exécution du WAF dans l'image `ghcr.io/incubateur-ademe/waf-base`, release par release. Tri et numérotation : section [Versions](README.md#versions) du README.
 
+## [2.3.0](https://github.com/incubateur-ademe/waf-base/compare/v2.2.0...v2.3.0) (2026-12-11)
+
+
+### Nouveautés
+
+* **render:** log d'accès de Caddy ([#50](https://github.com/incubateur-ademe/waf-base/issues/50)) ([f1e2367](https://github.com/incubateur-ademe/waf-base/commit/f1e2367b71f0e7827eeaade435efee676169362d))
+
+
+### Corrections
+
+* **go:** Go 1.27.5 et x/net 0.64.0, govulncheck avec exclusions motivées ([#54](https://github.com/incubateur-ademe/waf-base/issues/54)) ([3fb76ce](https://github.com/incubateur-ademe/waf-base/commit/3fb76ce569e025fd310b05766ac490be8b130374))
+
 ## [2.2.0](https://github.com/incubateur-ademe/waf-base/compare/v2.1.0...v2.2.0) (2026-12-10)
 
 
