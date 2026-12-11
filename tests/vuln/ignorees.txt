@@ -1,0 +1,6 @@
+# Vulnérabilités appelées selon govulncheck, sans correctif publié, hors d'atteinte en service.
+# Une ligne par ID OSV, suivi du motif. Retirer la ligne dès qu'un correctif existe.
+GO-2026-6810 go-jose v3 tiré par caddyhttp via caddypki, atteint par le seul handler acme_server, absent de la config rendue
+GO-2026-6811 go-jose v3 tiré par caddyhttp via caddypki, atteint par le seul handler acme_server, absent de la config rendue
+GO-2026-6812 go-jose v3 tiré par caddyhttp via caddypki, atteint par le seul handler acme_server, absent de la config rendue
+GO-2026-6813 go-jose v3 tiré par caddyhttp via caddypki, atteint par le seul handler acme_server, absent de la config rendue

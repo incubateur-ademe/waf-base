@@ -1,6 +1,6 @@
 # Image du conteneur waf-ops d'outils : boucle des contrôles (wafgen ops), wafgen provision à la demande.
 # Contexte de build : racine du repo, docker build -f ops/Dockerfile .
-FROM golang:1.27-alpine3.24@sha256:eb61c3873c97416fff0116553fff65d67a3549f72e11d9758849a689cdd8b523 AS build
+FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
