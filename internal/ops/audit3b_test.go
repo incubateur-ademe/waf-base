@@ -52,7 +52,7 @@ func TestControleDNS(t *testing.T) {
 	ecarts, notes, inc := ControleDNS(context.Background(), res, app, []string{ipPP})
 	got := strings.Join(ecarts, "\n")
 	for _, w := range []string{
-		"DNS : v6.example.org résout vers 2001:db8::1, hors de les IP des VM du stage preprod",
+		"DNS : v6.example.org résout vers 2001:db8::1, hors des IP du stage preprod",
 		"DNS : ailleurs.example.org résout vers 80.247.13.145",
 		"DNS : absent.example.org ne résout pas",
 		"DNS : résolution de panne.example.org en échec",
@@ -70,7 +70,7 @@ func TestControleDNS(t *testing.T) {
 	app.Edge = "cloudflare"
 	app.Hosts = []string{"cf.example.org", "ok.example.org", "ailleurs.example.org"}
 	ecarts, _, _ = ControleDNS(context.Background(), res, app, []string{ipPP})
-	if len(ecarts) != 1 || !strings.Contains(ecarts[0], "ailleurs.example.org résout vers 80.247.13.145, hors de les IP des VM du stage preprod ou Cloudflare") {
+	if len(ecarts) != 1 || !strings.Contains(ecarts[0], "ailleurs.example.org résout vers 80.247.13.145, hors des IP du stage preprod et de Cloudflare") {
 		t.Fatalf("app edge : %v", ecarts)
 	}
 	res["cf.example.org"] = []string{"::ffff:104.16.1.1"}
@@ -87,7 +87,7 @@ func TestControleDNS(t *testing.T) {
 	}
 	res["ngc.waf.example.org"] = []string{"104.16.1.1"}
 	ecarts, _, _ = ControleDNS(context.Background(), res, proxy, []string{ipPP})
-	if len(ecarts) != 1 || ecarts[0] != "DNS : ngc.waf.example.org résout vers 104.16.1.1, hors de les IP des VM du stage preprod" {
+	if len(ecarts) != 1 || ecarts[0] != "DNS : ngc.waf.example.org résout vers 104.16.1.1, hors des IP du stage preprod" {
 		t.Fatalf("app edge proxy vers Cloudflare : %v", ecarts)
 	}
 	// edge_zones : contrôle host par host. Un host de la zone passe par
@@ -101,7 +101,7 @@ func TestControleDNS(t *testing.T) {
 	ecarts, _, _ = ControleDNS(context.Background(), res, zones, []string{ipPP})
 	if len(ecarts) != 2 ||
 		ecarts[0] != "DNS : www.cf.example.org résout vers "+ipPP+", hors de Cloudflare (zone cf.example.org)" ||
-		ecarts[1] != "DNS : cdn.example.net résout vers 104.16.1.2, hors de les IP des VM du stage prod (host hors des edge_zones)" {
+		ecarts[1] != "DNS : cdn.example.net résout vers 104.16.1.2, hors des IP du stage prod (host hors des edge_zones)" {
 		t.Fatalf("edge_zones : %v", ecarts)
 	}
 	res["www.cf.example.org"] = []string{"104.16.1.3"}

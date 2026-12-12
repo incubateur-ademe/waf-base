@@ -62,10 +62,15 @@ type vmEntry struct {
 	IP    string `yaml:"ip"`
 }
 
+type lbEntry struct {
+	IP string `yaml:"ip"`
+}
+
 type file struct {
-	VMs      map[string]vmEntry `yaml:"vms"`
-	Defaults entry              `yaml:"defaults"`
-	Apps     map[string]entry   `yaml:"apps"`
+	VMs           map[string]vmEntry `yaml:"vms"`
+	LoadBalancers map[string]lbEntry `yaml:"load_balancers"`
+	Defaults      entry              `yaml:"defaults"`
+	Apps          map[string]entry   `yaml:"apps"`
 }
 
 const (
@@ -84,6 +89,16 @@ type VM struct {
 type Inventory struct {
 	Apps []App
 	VMs  []VM
+	// LoadBalancers : IP publique du répartiteur de charge de chaque stage qui
+	// en a un, par stage.
+	LoadBalancers map[string]string
+}
+
+// LoadBalancer rend l'IP publique du répartiteur de charge du stage, s'il en a
+// un.
+func (inv Inventory) LoadBalancer(stage string) (string, bool) {
+	ip, ok := inv.LoadBalancers[stage]
+	return ip, ok
 }
 
 // VM rend la VM de ce nom.
@@ -183,6 +198,10 @@ func Load(b []byte, platforms map[string]bool) (Inventory, error) {
 	if err != nil {
 		return Inventory{}, err
 	}
+	lbs, err := parseLoadBalancers(f.LoadBalancers, vms)
+	if err != nil {
+		return Inventory{}, err
+	}
 	stages := map[string]bool{}
 	for _, v := range vms {
 		stages[v.Stage] = true
@@ -211,7 +230,7 @@ func Load(b []byte, platforms map[string]bool) (Inventory, error) {
 		}
 		apps = append(apps, a)
 	}
-	return Inventory{Apps: apps, VMs: vms}, nil
+	return Inventory{Apps: apps, VMs: vms, LoadBalancers: lbs}, nil
 }
 
 // parseVMs valide les VM : nom repris dans celui des apps Coolify
@@ -236,8 +255,8 @@ func parseVMs(in map[string]vmEntry) ([]VM, error) {
 		if !validStage(v.Stage) {
 			return nil, fmt.Errorf("inventaire, vm %s : stage %q, %s ou %s", n, v.Stage, StageProd, StagePreprod)
 		}
-		ip, err := netip.ParseAddr(v.IP)
-		if err != nil || !ip.Is4() || !ip.IsGlobalUnicast() || ip.IsPrivate() || reserved(ip) {
+		ip, ok := publicIPv4(v.IP)
+		if !ok {
 			return nil, fmt.Errorf("inventaire, vm %s : ip %q, IPv4 publique attendue", n, v.IP)
 		}
 		if o, ok := owner[ip]; ok {
@@ -247,6 +266,62 @@ func parseVMs(in map[string]vmEntry) ([]VM, error) {
 		out = append(out, VM{Name: n, Stage: v.Stage, IP: ip.String()})
 	}
 	return out, nil
+}
+
+// parseLoadBalancers valide les répartiteurs de charge : un par stage au plus,
+// pour un stage qui a des VM, IPv4 publique qui n'est celle d'aucune VM. Le DNS
+// des hosts du stage vise cette IP ; le firewall des origines autorise toujours
+// celle de chaque VM, par où sortent les requêtes.
+func parseLoadBalancers(in map[string]lbEntry, vms []VM) (map[string]string, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	stages := map[string]bool{}
+	vmDe := map[netip.Addr]string{}
+	for _, v := range vms {
+		stages[v.Stage] = true
+		if ip, err := netip.ParseAddr(v.IP); err == nil {
+			vmDe[ip] = v.Name
+		}
+	}
+	noms := make([]string, 0, len(in))
+	for s := range in {
+		noms = append(noms, s)
+	}
+	sort.Strings(noms)
+	out := map[string]string{}
+	owner := map[netip.Addr]string{}
+	for _, s := range noms {
+		if !validStage(s) {
+			return nil, fmt.Errorf("inventaire, load_balancers : stage %q, %s ou %s", s, StageProd, StagePreprod)
+		}
+		if !stages[s] {
+			return nil, fmt.Errorf("inventaire, load_balancers : aucune VM du stage %s dans vms", s)
+		}
+		ip, ok := publicIPv4(in[s].IP)
+		if !ok {
+			return nil, fmt.Errorf("inventaire, load_balancers, %s : ip %q, IPv4 publique attendue", s, in[s].IP)
+		}
+		if vm, ok := vmDe[ip]; ok {
+			return nil, fmt.Errorf("inventaire, load_balancers, %s : ip %s déjà portée par la vm %s", s, ip, vm)
+		}
+		if o, ok := owner[ip]; ok {
+			return nil, fmt.Errorf("inventaire, load_balancers : ip %s portée par les stages %s et %s", ip, o, s)
+		}
+		owner[ip] = s
+		out[s] = ip.String()
+	}
+	return out, nil
+}
+
+// publicIPv4 lit une IPv4 publique : ni privée, ni hors unicast global, ni
+// dans une plage réservée.
+func publicIPv4(s string) (netip.Addr, bool) {
+	ip, err := netip.ParseAddr(s)
+	if err != nil || !ip.Is4() || !ip.IsGlobalUnicast() || ip.IsPrivate() || reserved(ip) {
+		return netip.Addr{}, false
+	}
+	return ip, true
 }
 
 // Plages IPv4 que netip ne classe ni privées ni hors unicast global : aucune ne

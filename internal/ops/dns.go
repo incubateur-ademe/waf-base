@@ -45,16 +45,49 @@ const (
 	maxIPsCitees = 3
 )
 
-// ControleDNS : chaque host de l'app résout vers les IP des VM de son stage.
-// Une app en edge: cloudflare avec edge_zones est contrôlée host par host : un
-// host d'une de ses zones résout vers Cloudflare seul, qui pose la règle
-// waf-edge-<app>, et un host hors zone vers les VM seules, puisque la règle ne
-// le vise pas. Sans edge_zones, chaque host peut résoudre vers l'un ou
-// l'autre. Toute autre adresse, IPv6 comprise, envoie des visiteurs hors du
-// WAF. incertains compte les résolutions restées sans réponse.
-func ControleDNS(ctx context.Context, res Resolver, a inventory.App, vmIPs []string) (ecarts, notes []string, incertains int) {
+// ipsDuStage : par stage, les IP publiques par où l'on joint ses WAF, celles de
+// ses VM puis celle de son répartiteur de charge s'il en a un. Pendant la
+// bascule vers le répartiteur, le DNS d'un host peut viser l'une ou l'autre ;
+// les contrôles du certificat servi et de /__waf/ip passent par chacune.
+func ipsDuStage(inv inventory.Inventory) map[string][]string {
+	ips := map[string][]string{}
+	for _, v := range inv.VMs {
+		ips[v.Stage] = append(ips[v.Stage], v.IP)
+	}
+	for _, s := range []string{inventory.StageProd, inventory.StagePreprod} {
+		if ip, ok := inv.LoadBalancer(s); ok {
+			ips[s] = append(ips[s], ip)
+		}
+	}
+	return ips
+}
+
+// dnsAPoser : la valeur des enregistrements DNS des hosts d'un stage, l'IP de
+// son répartiteur de charge s'il en a un, sinon celles de ses VM.
+func dnsAPoser(inv inventory.Inventory, stage string) []string {
+	if ip, ok := inv.LoadBalancer(stage); ok {
+		return []string{ip}
+	}
+	var out []string
+	for _, v := range inv.VMs {
+		if v.Stage == stage {
+			out = append(out, v.IP)
+		}
+	}
+	return out
+}
+
+// ControleDNS : chaque host de l'app résout vers les IP de son stage, celles de
+// ses VM ou de son répartiteur de charge (ipsDuStage). Une app en edge:
+// cloudflare avec edge_zones est contrôlée host par host : un host d'une de ses
+// zones résout vers Cloudflare seul, qui pose la règle waf-edge-<app>, et un
+// host hors zone vers les IP du stage seules, puisque la règle ne le vise pas.
+// Sans edge_zones, chaque host peut résoudre vers l'un ou l'autre. Toute autre
+// adresse, IPv6 comprise, envoie des visiteurs hors du WAF. incertains compte
+// les résolutions restées sans réponse.
+func ControleDNS(ctx context.Context, res Resolver, a inventory.App, stageIPs []string) (ecarts, notes []string, incertains int) {
 	vms := map[netip.Addr]bool{}
-	for _, s := range vmIPs {
+	for _, s := range stageIPs {
 		if ip, err := netip.ParseAddr(s); err == nil {
 			vms[ip] = true
 		}
@@ -109,11 +142,11 @@ func ControleDNS(ctx context.Context, res Resolver, a inventory.App, vmIPs []str
 			var attendu string
 			switch {
 			case okVM && okCF:
-				attendu = "les IP des VM du stage " + a.Stage + " ou Cloudflare"
+				attendu = "des IP du stage " + a.Stage + " et de Cloudflare"
 			case okCF:
-				attendu = "Cloudflare (zone " + zone + ")"
+				attendu = "de Cloudflare (zone " + zone + ")"
 			default:
-				attendu = "les IP des VM du stage " + a.Stage
+				attendu = "des IP du stage " + a.Stage
 				if parZone {
 					attendu += " (host hors des edge_zones)"
 				}
@@ -122,7 +155,7 @@ func ControleDNS(ctx context.Context, res Resolver, a inventory.App, vmIPs []str
 			if len(cite) > maxIPsCitees {
 				cite = append(append([]string{}, hors[:maxIPsCitees]...), fmt.Sprintf("et %d autre(s)", len(hors)-maxIPsCitees))
 			}
-			ecarts = append(ecarts, fmt.Sprintf("DNS : %s résout vers %s, hors de %s", h, strings.Join(cite, " "), attendu))
+			ecarts = append(ecarts, fmt.Sprintf("DNS : %s résout vers %s, hors %s", h, strings.Join(cite, " "), attendu))
 		case !v4:
 			ecarts = append(ecarts, fmt.Sprintf("DNS : %s sans adresse IPv4", h))
 		}

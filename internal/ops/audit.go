@@ -63,10 +63,7 @@ func Audit(ctx context.Context, cfg Config, d Deps, curseurs map[string]time.Tim
 		}
 	}
 	var vues []netip.Addr
-	ips := map[string][]string{}
-	for _, v := range inv.VMs {
-		ips[v.Stage] = append(ips[v.Stage], v.IP)
-	}
+	ips := ipsDuStage(inv)
 	for _, a := range inv.Apps {
 		if !cfg.Stages[a.Stage] || !a.Live {
 			continue
