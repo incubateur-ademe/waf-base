@@ -42,7 +42,7 @@ const (
 // ces seuls droits, même si l'App en a reçu d'autres. Justification dans README.md.
 var (
 	repoPermissions = map[string]string{"administration": "read", "contents": "read", "metadata": "read"}
-	orgPermissions  = map[string]string{"members": "read"}
+	orgPermissions  = map[string]string{"members": "read", "organization_custom_org_roles": "read"}
 )
 
 var (
@@ -118,10 +118,13 @@ type auditor struct {
 	team   string
 	ops    map[string]bool
 	owners map[string]bool
-	done   map[string]bool
-	depots map[string]*Depot
-	ecarts []string
-	notes  []string
+	// Rôle d'org qui donne à l'équipe ops au moins write sur tous les repos de
+	// l'org : /repos/{o}/{r}/teams ne montre à une App que les accès directs.
+	opsRole string
+	done    map[string]bool
+	depots  map[string]*Depot
+	ecarts  []string
+	notes   []string
 }
 
 func (a *auditor) ecart(label, format string, args ...any) {
@@ -438,6 +441,9 @@ func (a *auditor) loadOps(ctx context.Context, tok string) error {
 	if err != nil {
 		return fmt.Errorf("propriétaires de %s : %w", a.cfg.OpsOrg, err)
 	}
+	if err := a.loadOpsRole(ctx, tok); err != nil {
+		return err
+	}
 	a.owners = map[string]bool{}
 	var outside []string
 	for _, m := range owners {
@@ -450,6 +456,54 @@ func (a *auditor) loadOps(ctx context.Context, tok string) error {
 	if len(outside) > 0 {
 		sort.Strings(outside)
 		a.note(a.cfg.OpsOrg, "propriétaire(s) hors de %s, admins de chaque repo (risque accepté, section 13 du design) : %s", a.team, listed(outside, maxNoted))
+	}
+	return nil
+}
+
+type orgRole struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	BaseRole string `json:"base_role"`
+}
+
+type roleTeam struct {
+	Slug string `json:"slug"`
+}
+
+// loadOpsRole cherche un rôle d'org de base write, maintain ou admin attribué à
+// l'équipe ops, en direct ou par une équipe parente.
+func (a *auditor) loadOpsRole(ctx context.Context, tok string) error {
+	label := "rôles d'organisation de " + a.cfg.OpsOrg
+	var roles struct {
+		Roles []orgRole `json:"roles"`
+	}
+	if err := a.c.do(ctx, http.MethodGet, "/orgs/"+a.cfg.OpsOrg+"/organization-roles", nil, authInstallation, tok, nil, &roles); err != nil {
+		return fmt.Errorf("%s : %w", label, err)
+	}
+	for _, r := range roles.Roles {
+		switch r.BaseRole {
+		case "write", "maintain", "admin":
+		default:
+			continue
+		}
+		if r.ID <= 0 {
+			continue
+		}
+		teams, err := list[roleTeam](ctx, a.c, fmt.Sprintf("/orgs/%s/organization-roles/%d/teams", a.cfg.OpsOrg, r.ID), nil, tok)
+		if err != nil {
+			return fmt.Errorf("%s : %w", label, err)
+		}
+		for _, t := range teams {
+			if strings.EqualFold(t.Slug, a.cfg.OpsTeam) {
+				name := r.Name
+				if !rePermKey.MatchString(name) {
+					name = "inconnu"
+				}
+				a.opsRole = name
+				a.note(a.cfg.OpsOrg, "%s en %s sur tous les repos de l'org par le rôle %s", a.team, r.BaseRole, name)
+				return nil
+			}
+		}
 	}
 	return nil
 }
@@ -522,9 +576,9 @@ func (a *auditor) access(ctx context.Context, tok string, t target) error {
 				perm = tm.Permission
 			}
 		}
-		switch perm {
-		case "push", "maintain", "admin":
-		case "":
+		switch {
+		case perm == "push" || perm == "maintain" || perm == "admin" || a.opsRole != "":
+		case perm == "":
 			a.ecart(t.repo, "%s sans droit sur le repo, write attendu", a.team)
 		default:
 			if !rePermKey.MatchString(perm) {

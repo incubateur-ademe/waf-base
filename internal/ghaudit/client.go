@@ -54,6 +54,8 @@ var routes = []route{
 	{http.MethodPost, regexp.MustCompile(`^/app/installations/` + reID + `/access_tokens$`), authApp, nil},
 	{http.MethodGet, regexp.MustCompile(`^/orgs/` + reOwner + `/teams/[a-z0-9_-]{1,100}/members$`), authInstallation, []string{"page", "per_page"}},
 	{http.MethodGet, regexp.MustCompile(`^/orgs/` + reOwner + `/members$`), authInstallation, []string{"page", "per_page", "role"}},
+	{http.MethodGet, regexp.MustCompile(`^/orgs/` + reOwner + `/organization-roles$`), authInstallation, nil},
+	{http.MethodGet, regexp.MustCompile(`^/orgs/` + reOwner + `/organization-roles/` + reID + `/teams$`), authInstallation, []string{"page", "per_page"}},
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `$`), authInstallation, nil},
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/branches/` + reRef + `$`), authInstallation, nil},
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/branches/` + reRef + `/protection$`), authInstallation, nil},

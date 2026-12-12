@@ -40,6 +40,7 @@ Toutes en lecture. Le jeton d'installation est demandé avec ces seuls droits, m
 | Repository, Contents | read | `GET /repos/{o}/{r}/branches/{b}`, `/git/trees/{sha}`, `/git/blobs/{sha}`, `/codeowners/errors`, `/commits?path=&sha=&per_page=1` | arbre de la branche, CODEOWNERS, `waf/Dockerfile`, `.dockerignore`, erreurs de CODEOWNERS ; pour la page de statut, `waf.yaml` et `coraza/*.conf` et le dernier commit qui touche `waf/`, dont le message donne le numéro de PR sans le droit Pull requests. |
 | Repository, Administration | read | `GET /repos/{o}/{r}/branches/{b}/protection`, `/teams` | protection classique, droit de `secops` sur le repo. |
 | Organization, Members | read | `GET /orgs/{org}/teams/secops/members`, `/orgs/{org}/members?role=admin` | qui est ops, qui est propriétaire de l'org. |
+| Organization, Custom organization roles | read | `GET /orgs/{org}/organization-roles`, `/orgs/{org}/organization-roles/{id}/teams` | droit de `secops` donné par un rôle d'org (`all_repo_write`) : `/repos/{o}/{r}/teams` ne montre à une App que les accès directs. |
 
 Rien d'autre : ni webhook, ni permission de compte, ni OAuth. Le client refuse toute route, méthode, authentification ou paramètre hors de sa liste. La seule écriture est la création du jeton d'installation. Il ne suit aucune redirection, borne chaque réponse à 4 Mio et ne reprend jamais un corps de réponse dans une erreur.
 
@@ -47,7 +48,7 @@ Contents en lecture ouvre le code des repos où l'App est installée : l'install
 
 ## Gestes ops
 
-1. Créer l'App dans l'org `incubateur-ademe` (Settings, Developer settings, GitHub Apps, New GitHub App) : nom `waf-ops-audit`, URL du repo `waf-base` en homepage, webhook désactivé (« Active » décoché), les quatre permissions ci-dessus et aucune autre, « Only on this account ».
+1. Créer l'App dans l'org `incubateur-ademe` (Settings, Developer settings, GitHub Apps, New GitHub App) : nom `waf-ops-audit`, URL du repo `waf-base` en homepage, webhook désactivé (« Active » décoché), les cinq permissions ci-dessus et aucune autre, « Only on this account ».
 2. Générer une clé privée et relever le Client ID.
 3. Installer l'App sur `incubateur-ademe`, « Only select repositories », avec les repos de l'inventaire. Chaque nouvelle app ajoute son repo à l'installation, sinon l'audit lève « repo introuvable ou hors de l'installation de l'App d'audit ».
 4. Variables de la ressource Coolify `waf-ops`, en runtime seul et « literal » : `WAF_OPS_GITHUB_APP_ID` (Client ID) et `WAF_OPS_GITHUB_APP_KEY` (le PEM, multiligne). Une clé saisie sur une ligne avec des `\n` littéraux est aussi acceptée.
