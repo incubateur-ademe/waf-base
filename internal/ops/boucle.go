@@ -182,7 +182,7 @@ const (
 
 // TacheAudit : l'audit horaire.
 func TacheAudit(cfg Config, d Deps) Tache {
-	return Tache{Nom: "audit", Periode: PeriodeAudit, Delai: delaiAudit, Run: func(ctx context.Context, c map[string]time.Time) (Rapport, map[string]time.Time, error) {
+	return Tache{Nom: tacheAudit, Periode: PeriodeAudit, Delai: delaiAudit, Run: func(ctx context.Context, c map[string]time.Time) (Rapport, map[string]time.Time, error) {
 		return Audit(ctx, cfg, d, c)
 	}}
 }

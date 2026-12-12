@@ -111,10 +111,11 @@ type VueApp struct {
 	VMs                                            []VueVM
 	Ecarts, Notes                                  []string
 	Depot                                          *VueDepot
+	DNS                                            []VueDNS
 }
 
 type VueVM struct {
-	Nom, IP, Servi string
+	Nom, IP, Servi, Ressource, Logs, Refus, Graphs string
 }
 
 type VueDepot struct {
@@ -191,13 +192,16 @@ func Statut(ctx context.Context, cfg Config, d Deps, e Etat) (Page, error) {
 	for _, a := range appsDesStages(inv, cfg) {
 		v := VueApp{Nom: a.Name, Stage: a.Stage, Plateforme: a.Platform, Repo: a.Repo, Branche: a.Branch, Dossier: a.WafDir, Hosts: a.Hosts, Live: a.Live}
 		mode(&v, a, team, d.Now())
+		var ips []string
 		for _, vm := range inv.VMs {
 			if vm.Stage == a.Stage {
-				v.VMs = append(v.VMs, VueVM{Nom: vm.Name, IP: vm.IP, Servi: attendObs})
+				v.VMs = append(v.VMs, vueVM(a, vm))
+				ips = append(ips, vm.IP)
 			}
 		}
 		v.Ecarts = siennes(a, ecarts, pris)
 		v.Notes = siennes(a, notes, map[int]bool{})
+		v.DNS = vuesDNS(a, ips, v.Ecarts, !e.Taches[tacheAudit].A.IsZero())
 		if dep, ok := depots.Depots[a.Name]; ok {
 			v.Depot = resume(dep, pol, pl)
 		}
