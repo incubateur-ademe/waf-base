@@ -42,7 +42,7 @@ func TestVuesDNS(t *testing.T) {
 	if len(v) != 3 {
 		t.Fatalf("%+v", v)
 	}
-	if v[0].Cloudflare != "proxy activé (zone tacct.ademe.fr)" || v[0].KO || v[0].Etat != "ok" || v[0].Valeur != "78.232.54.148" {
+	if v[0].Cloudflare != "proxy activé (zone tacct.ademe.fr)" || v[0].KO || v[0].Etat != "ok au dernier audit" || v[0].Valeur != "78.232.54.148" {
 		t.Errorf("host de zone : %+v", v[0])
 	}
 	if v[1].KO {

@@ -66,7 +66,7 @@ func vuesDNS(a inventory.App, ips []string, ecarts []string, audite bool) []VueD
 		case !audite:
 			v.Etat = "pas encore audité"
 		default:
-			v.Etat = "ok"
+			v.Etat = "ok au dernier audit"
 			for _, e := range ecarts {
 				if strings.Contains(e, "DNS : ") && (strings.Contains(e, " "+h+" ") || strings.HasSuffix(e, " "+h)) {
 					v.Etat, v.KO = e, true
