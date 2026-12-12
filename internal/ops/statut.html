@@ -39,9 +39,15 @@ ul{margin:.2rem 0;padding-left:1.2rem}
 
 <h3>VM du stage</h3>
 <table>
-<tr><th>VM</th><th>IP</th><th>Révision</th><th>Digest</th><th>Mode servi</th><th>Détection forcée</th></tr>
-{{range .VMs}}<tr><td>{{.Nom}}</td><td><code>{{.IP}}</code></td><td class="muet">{{.Servi}}</td><td class="muet">{{.Servi}}</td><td class="muet">{{.Servi}}</td><td class="muet">{{.Servi}}</td></tr>
-{{else}}<tr><td colspan="6" class="muet">aucune VM dans l'inventaire</td></tr>
+<tr><th>VM</th><th>IP</th><th>Ressource</th><th>Liens</th><th>Révision</th><th>Digest</th><th>Mode servi</th><th>Détection forcée</th></tr>
+{{range .VMs}}<tr><td>{{.Nom}}</td><td><code>{{.IP}}</code></td><td><code>{{.Ressource}}</code></td><td><a href="{{.Logs}}">logs</a>, <a href="{{.Refus}}">refus</a>, <a href="{{.Graphs}}">graphs</a></td><td class="muet">{{.Servi}}</td><td class="muet">{{.Servi}}</td><td class="muet">{{.Servi}}</td><td class="muet">{{.Servi}}</td></tr>
+{{else}}<tr><td colspan="8" class="muet">aucune VM dans l'inventaire</td></tr>
+{{end}}</table>
+
+<h3>DNS à poser</h3>
+<table>
+<tr><th>Host</th><th>Type</th><th>Valeur</th><th>Cloudflare</th><th>État</th></tr>
+{{range .DNS}}<tr><td><code>{{.Host}}</code></td><td>{{.Type}}</td><td><code>{{.Valeur}}</code></td><td>{{.Cloudflare}}</td><td{{if .KO}} class="ko"{{end}}>{{.Etat}}</td></tr>
 {{end}}</table>
 
 {{with .Depot}}
