@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -153,7 +154,10 @@ func (fakeDomaines) DomainesTLS(context.Context, string, string) ([]certs.Domain
 
 func TestCopieCertificats(t *testing.T) {
 	cfg := testCfg(t)
-	cfg.Opt.Certs = &certs.Config{State: cfg.State}
+	cfg.Opt.Certs = &certs.Config{State: cfg.State, VMs: map[string]netip.Addr{
+		"1":       netip.MustParseAddr("172.16.12.5"),
+		"preprod": netip.MustParseAddr("172.16.12.7"),
+	}}
 	d, _ := pilotDeps(t, ipPP+"/32")
 	d.Domaines = fakeDomaines{}
 	var vms []certs.VM
@@ -173,7 +177,7 @@ func TestCopieCertificats(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(vms) != 2 || vms[0] != (certs.VM{Name: "1", Stage: "prod"}) && vms[1] != (certs.VM{Name: "1", Stage: "prod"}) {
-		t.Fatalf("VM : %v (toutes celles de l'inventaire)", vms)
+		t.Fatalf("VM : %v (celles de l'inventaire listées dans %s)", vms, certs.EnvVMs)
 	}
 	if len(apps) != 1 || apps[0].Name != "waf-pilote" || apps[0].Scalingo != "waf-pilote" || apps[0].Region != "osc-fr1" ||
 		strings.Join(apps[0].Hosts, ",") != "waf-pilote.incubateur.ademe.dev" {
@@ -204,6 +208,31 @@ func TestCopieCertificats(t *testing.T) {
 	d.Domaines = fakeDomaines{}
 	if _, err := CopieCertificats(context.Background(), cfg, d, true); !errors.Is(err, context.Canceled) {
 		t.Fatalf("erreur de Quotidien perdue : %v", err)
+	}
+}
+
+// Une VM qui copie les certificats d'une autre n'est pas dans WAF_OPS_ACME_VMS :
+// son acme.json, vide, n'est pas copié, et elle ne fait qu'une note.
+func TestCopieCertificatsVMQuiNEmetPas(t *testing.T) {
+	cfg := testCfg(t)
+	cfg.Opt.Certs = &certs.Config{State: cfg.State, VMs: map[string]netip.Addr{"preprod": netip.MustParseAddr("172.16.12.7")}}
+	d, _ := pilotDeps(t, ipPP+"/32")
+	d.Domaines = fakeDomaines{}
+	var vms []certs.VM
+	certsQuotidien = func(_ context.Context, _ certs.Config, v []certs.VM, _ []certs.App, _ certs.Deps) ([]string, []string, error) {
+		vms = v
+		return nil, nil, nil
+	}
+	t.Cleanup(func() { certsQuotidien = certs.Quotidien })
+	r, err := CopieCertificats(context.Background(), cfg, d, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vms) != 1 || vms[0] != (certs.VM{Name: "preprod", Stage: "preprod"}) {
+		t.Fatalf("VM copiées : %v, seule preprod attendue", vms)
+	}
+	if len(r.Ecarts) != 0 || !strings.Contains(strings.Join(r.Notes, "\n"), "vm 1 : absente de "+certs.EnvVMs) {
+		t.Fatalf("VM hors de %s : écarts %v, notes %v", certs.EnvVMs, r.Ecarts, r.Notes)
 	}
 }
 
