@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>WAF : ajouter une app</title>
+<style>
+body{font:14px/1.45 system-ui,sans-serif;margin:0 auto;max-width:1100px;padding:1rem;color:#1e1e1e;background:#fff}
+h1{font-size:1.4rem}h2{font-size:1.15rem;margin-top:2rem;border-bottom:1px solid #ccc}h3{font-size:1rem;margin:1rem 0 .3rem}
+table{border-collapse:collapse;margin:.3rem 0;width:100%}th,td{border:1px solid #ddd;padding:.25rem .5rem;text-align:left;vertical-align:top}th{background:#f4f4f4;width:12rem}
+code,pre,textarea,input{font:12px ui-monospace,monospace}pre{background:#f6f6f6;padding:.5rem;overflow-x:auto}
+input[type=text],textarea{width:100%;box-sizing:border-box}
+.ko{color:#b00020}.muet{color:#666}
+ol li{margin:.3rem 0}
+</style>
+</head>
+<body>
+<p><a href="./">Retour au statut</a></p>
+<h1>Ajouter une app derrière le WAF</h1>
+<p class="muet">Cette page ne modifie rien. Elle vérifie la demande contre l'inventaire de <code>main</code> et donne ce qu'il faut poser.</p>
+
+<form method="get" action="ajout">
+<table>
+<tr><th><label for="nom">Nom</label></th><td><input type="text" id="nom" name="nom" value="{{.D.Nom}}" required><br><span class="muet">minuscules, chiffres et tirets ; donne la ressource <code>waf-&lt;nom&gt;-&lt;vm&gt;</code></span></td></tr>
+<tr><th><label for="repo">Dépôt GitHub</label></th><td><input type="text" id="repo" name="repo" value="{{.D.Repo}}" placeholder="incubateur-ademe/mon-app" required></td></tr>
+<tr><th><label for="plateforme">Plateforme</label></th><td><select id="plateforme" name="plateforme">{{$p := .D.Plateforme}}{{range .Plateformes}}<option{{if eq . $p}} selected{{end}}>{{.}}</option>{{end}}</select></td></tr>
+<tr><th><label for="stage">Stage</label></th><td><select id="stage" name="stage"><option value="prod"{{if eq .D.Stage "prod"}} selected{{end}}>prod (VM mutualisée du stage prod)</option><option value="preprod"{{if eq .D.Stage "preprod"}} selected{{end}}>preprod (waf-preprod)</option></select></td></tr>
+<tr><th><label for="hosts">Hosts</label></th><td><textarea id="hosts" name="hosts" rows="3" required>{{.D.Hosts}}</textarea><br><span class="muet">un par ligne</span></td></tr>
+<tr><th><label for="canonical">Host canonique</label></th><td><input type="text" id="canonical" name="canonical" value="{{.D.Canonical}}"><br><span class="muet">facultatif : les autres hosts y sont redirigés en 301</span></td></tr>
+<tr><th><label for="edge">Edge</label></th><td><select id="edge" name="edge"><option value="aucun">aucun (DNS direct vers le WAF)</option><option value="cloudflare"{{if eq .D.Edge "cloudflare"}} selected{{end}}>cloudflare</option><option value="proxy"{{if eq .D.Edge "proxy"}} selected{{end}}>proxy de la startup</option></select></td></tr>
+<tr><th><label for="edge_zones">Zones Cloudflare</label></th><td><input type="text" id="edge_zones" name="edge_zones" value="{{.D.EdgeZones}}"><br><span class="muet">edge cloudflare seulement, séparées par des espaces</span></td></tr>
+<tr><th><label for="host_header">En-tête Host vers l'origine</label></th><td><select id="host_header" name="host_header"><option value="visitor">host du visiteur</option><option value="upstream"{{if eq .D.HostHeader "upstream"}} selected{{end}}>host de l'origine</option></select></td></tr>
+</table>
+<p><button type="submit">Vérifier</button></p>
+</form>
+
+{{with .Erreurs}}<h2 class="ko">Demande refusée</h2><ul>{{range .}}<li class="ko">{{.}}</li>{{end}}</ul>{{end}}
+
+{{if .Pret}}
+<h2>1. Inventaire</h2>
+<p>À ajouter à la fin de <code>apps:</code> dans <code>inventaire.yaml</code>, par une PR sur <code>waf-base</code> (revue <code>secops</code>) : <a href="{{.EditInventaire}}">éditer le fichier sur GitHub</a>. L'app entre en <code>live: false</code>.</p>
+<pre>{{.Bloc}}</pre>
+
+<h2>2. Dépôt de l'app</h2>
+<p>Fichiers à commiter dans <code>{{.D.Repo}}</code>, sur la branche suivie (<code>main</code> par défaut).</p>
+{{range .Fichiers}}<h3><code>{{.Chemin}}</code></h3>
+<pre>{{.Contenu}}</pre>
+{{end}}
+
+<h2>3. Ressources et DNS</h2>
+<table>
+<tr><th>VM</th><th>IP</th><th>Ressource Coolify</th></tr>
+{{range .VMs}}<tr><td>{{.Nom}}</td><td><code>{{.IP}}</code></td><td><code>{{.Ressource}}</code></td></tr>{{end}}
+</table>
+<p>Enregistrements à poser par le propriétaire de chaque zone, au moment de la bascule :</p>
+<table>
+<tr><th>Host</th><th>Type</th><th>Valeur</th><th>Cloudflare</th></tr>
+{{range .DNS}}<tr><td><code>{{.Host}}</code></td><td>{{.Type}}</td><td><code>{{.Valeur}}</code></td><td>{{.Cloudflare}}</td></tr>{{end}}
+</table>
+
+<h2>4. Ensuite</h2>
+<ol>
+<li>Variable d'équipe <code>UPSTREAM_{{.Suffixe}}</code> dans Coolify (équipe SecOps) : URL de l'origine, saisie dans l'UI.{{if eq .Edge "proxy"}} Et <code>EDGE_SECRET_{{.Suffixe}}</code>, à transmettre à la startup pour son proxy.{{end}}{{if eq .Edge "cloudflare"}} <code>EDGE_SECRET_{{.Suffixe}}</code> est créée par <code>provision</code>.{{end}}</li>
+<li>PR d'inventaire fusionnée, puis <code>wafgen provision --app {{.D.Nom}}</code> : relire le plan, puis <code>--apply</code>.</li>
+<li>Redéployer {{range $i, $v := .VMs}}{{if $i}}, {{end}}<code>{{$v.Ressource}}</code>{{end}} : <code>provision</code> ne déploie pas.</li>
+<li>Contrôler hors trafic : conteneur sain, mode <code>block</code>, attaque canonique bloquée.</li>
+<li>Poser le DNS ci-dessus, puis passer l'app en <code>live: true</code> par une PR d'inventaire.</li>
+<li>{{if eq .D.Plateforme "scalingo"}}Fermer l'origine par le verrou Scalingo (firewall de l'app limité aux IP des VM WAF) et poser <code>LOCK_{{.Suffixe}}</code>.{{else}}Fermer l'origine aux seules IP des VM WAF, par le moyen de la plateforme <code>{{.D.Plateforme}}</code>, puis poser <code>LOCK_{{.Suffixe}}</code>.{{end}}</li>
+</ol>
+<p>Une fois l'app live, sa fiche sur la page de statut suit le DNS, le certificat, le trafic et les liens vers ses logs.</p>
+{{end}}
+</body>
+</html>
