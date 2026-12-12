@@ -47,6 +47,7 @@ type Deps struct {
 	Provision  provision.API
 	Domaines   certs.Lecteur
 	Cloudflare cloudflare.Reader
+	Trafic     Trafic
 	HTTP       *http.Client
 	Now        func() time.Time
 }

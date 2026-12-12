@@ -45,6 +45,12 @@ var statutTmpl = template.Must(template.New("statut").Funcs(template.FuncMap{
 		}
 		return t.UTC().Format("2006-01-02 15:04 UTC")
 	},
+	"part": func(n, total int) string {
+		if total == 0 {
+			return ""
+		}
+		return fmt.Sprintf(" (%.1f %%)", 100*float64(n)/float64(total))
+	},
 	"court": func(s string) string {
 		if len(s) > 12 {
 			return s[:12]
@@ -116,6 +122,7 @@ type VueApp struct {
 
 type VueVM struct {
 	Nom, IP, Servi, Ressource, Logs, Refus, Graphs string
+	Trafic                                         *Chiffres
 }
 
 type VueDepot struct {
@@ -188,6 +195,12 @@ func Statut(ctx context.Context, cfg Config, d Deps, e Etat) (Page, error) {
 	if err != nil {
 		p.Erreurs = append(p.Erreurs, fmt.Sprintf("règles CRS : %v : PL des exclusions non vérifié", err))
 	}
+	var trafic map[string]Chiffres
+	if d.Trafic != nil {
+		if trafic, err = d.Trafic.Trafic24h(ctx); err != nil {
+			p.Erreurs = append(p.Erreurs, "trafic sur 24 h : "+err.Error())
+		}
+	}
 	pris := map[int]bool{}
 	for _, a := range appsDesStages(inv, cfg) {
 		v := VueApp{Nom: a.Name, Stage: a.Stage, Plateforme: a.Platform, Repo: a.Repo, Branche: a.Branch, Dossier: a.WafDir, Hosts: a.Hosts, Live: a.Live}
@@ -195,7 +208,11 @@ func Statut(ctx context.Context, cfg Config, d Deps, e Etat) (Page, error) {
 		var ips []string
 		for _, vm := range inv.VMs {
 			if vm.Stage == a.Stage {
-				v.VMs = append(v.VMs, vueVM(a, vm))
+				vv := vueVM(a, vm)
+				if c, ok := trafic[vv.Ressource]; ok {
+					vv.Trafic = &c
+				}
+				v.VMs = append(v.VMs, vv)
 				ips = append(ips, vm.IP)
 			}
 		}
