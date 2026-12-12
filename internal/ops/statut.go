@@ -51,12 +51,7 @@ var statutTmpl = template.Must(template.New("statut").Funcs(template.FuncMap{
 		}
 		return fmt.Sprintf(" (%.1f %%)", 100*float64(n)/float64(total))
 	},
-	"court": func(s string) string {
-		if len(s) > 12 {
-			return s[:12]
-		}
-		return s
-	},
+	"court": court,
 }).Parse(statutHTML))
 
 // Depots est waf.json : le dossier waf/ de chaque app, lu par le dernier
@@ -118,6 +113,7 @@ type VueApp struct {
 	Ecarts, Notes                                  []string
 	Depot                                          *VueDepot
 	DNS                                            []VueDNS
+	Checklist                                      []Etape
 }
 
 type VueVM struct {
@@ -201,6 +197,10 @@ func Statut(ctx context.Context, cfg Config, d Deps, e Etat) (Page, error) {
 			p.Erreurs = append(p.Erreurs, "trafic sur 24 h : "+err.Error())
 		}
 	}
+	cc := contexteChecklist{team: team, audite: !e.Taches[tacheAudit].A.IsZero(), provision: cfg.Provision != nil}
+	for _, l := range append(append([]ligne{}, ecarts...), notes...) {
+		cc.lignes = append(cc.lignes, l.txt)
+	}
 	pris := map[int]bool{}
 	for _, a := range appsDesStages(inv, cfg) {
 		v := VueApp{Nom: a.Name, Stage: a.Stage, Plateforme: a.Platform, Repo: a.Repo, Branche: a.Branch, Dossier: a.WafDir, Hosts: a.Hosts, Live: a.Live}
@@ -218,10 +218,11 @@ func Statut(ctx context.Context, cfg Config, d Deps, e Etat) (Page, error) {
 		}
 		v.Ecarts = siennes(a, ecarts, pris)
 		v.Notes = siennes(a, notes, map[int]bool{})
-		v.DNS = vuesDNS(a, ips, v.Ecarts, !e.Taches[tacheAudit].A.IsZero())
+		v.DNS = vuesDNS(a, ips, v.Ecarts, cc.audite)
 		if dep, ok := depots.Depots[a.Name]; ok {
 			v.Depot = resume(dep, pol, pl)
 		}
+		v.Checklist = checklist(a, v, cc)
 		p.Apps = append(p.Apps, v)
 	}
 	for i, x := range ecarts {

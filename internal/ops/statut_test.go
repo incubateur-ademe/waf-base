@@ -86,6 +86,8 @@ func TestStatutPage(t *testing.T) {
 		`href="https://grafana.incubateur.ademe.fr/d/waf/waf?var-app=waf-waf-pilote-preprod&amp;var-vm=waf-preprod"`,
 		"<code>waf-pilote.incubateur.ademe.dev</code></td><td>A</td><td><code>78.232.51.183</code>",
 		"pas encore audité",
+		"<h3>Mise en service</h3>",
+		"<td>Ressource waf-waf-pilote-preprod</td>",
 	} {
 		if !strings.Contains(h, want) {
 			t.Errorf("page sans %q", want)

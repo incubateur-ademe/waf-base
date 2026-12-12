@@ -38,6 +38,12 @@ ul{margin:.2rem 0;padding-left:1.2rem}
 <tr><th>Dernière PR</th><td colspan="5">{{with .Depot}}{{with .PR}}{{if .URL}}<a href="{{.URL}}">#{{.Numero}}</a> {{end}}{{.Titre}}, par {{.Auteur}}, le {{date .Date}}{{else}}<span class="muet">aucune</span>{{end}}{{else}}<span class="muet">dépôt non lu</span>{{end}}</td></tr>
 </table>
 
+<h3>Mise en service</h3>
+<table>
+<tr><th>Étape</th><th>État</th><th>Détail</th></tr>
+{{range .Checklist}}<tr><td>{{.Nom}}</td><td class="{{if eq .Statut "ok"}}ok{{else if eq .Statut "ko"}}ko{{else}}muet{{end}}">{{.Libelle}}</td><td>{{.Detail}}</td></tr>
+{{end}}</table>
+
 <h3>VM du stage</h3>
 <table>
 <tr><th>VM</th><th>IP</th><th>Ressource</th><th>Liens</th><th>Sur 24 h</th><th>Révision</th><th>Digest</th><th>Mode servi</th><th>Détection forcée</th></tr>
