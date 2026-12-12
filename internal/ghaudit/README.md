@@ -39,8 +39,8 @@ Toutes en lecture. Le jeton d'installation est demandé avec ces seuls droits, m
 | Repository, Metadata | read | `GET /repos/{o}/{r}`, `/collaborators`, `/rules/branches/{b}`, `/rulesets/{id}` | visibilité du repo, admins, rulesets de la branche. GitHub l'impose à toute App. |
 | Repository, Contents | read | `GET /repos/{o}/{r}/branches/{b}`, `/git/trees/{sha}`, `/git/blobs/{sha}`, `/codeowners/errors`, `/commits?path=&sha=&per_page=1` | arbre de la branche, CODEOWNERS, `waf/Dockerfile`, `.dockerignore`, erreurs de CODEOWNERS ; pour la page de statut, `waf.yaml` et `coraza/*.conf` et le dernier commit qui touche `waf/`, dont le message donne le numéro de PR sans le droit Pull requests. |
 | Repository, Administration | read | `GET /repos/{o}/{r}/branches/{b}/protection`, `/teams` | protection classique, droit de `secops` sur le repo. |
-| Organization, Members | read | `GET /orgs/{org}/teams/secops/members`, `/orgs/{org}/members?role=admin` | qui est ops, qui est propriétaire de l'org. |
-| Organization, Custom organization roles | read | `GET /orgs/{org}/organization-roles`, `/orgs/{org}/organization-roles/{id}/teams` | droit de `secops` donné par un rôle d'org (`all_repo_write`) : `/repos/{o}/{r}/teams` ne montre à une App que les accès directs. |
+| Organization, Members | read | `GET /orgs/{org}/teams/secops/members`, `/orgs/{org}/members?role=admin`, `/orgs/{org}/organization-roles/{id}/teams` | qui est ops, qui est propriétaire de l'org, quelles équipes ont un rôle d'org. |
+| Organization, Custom organization roles | read | `GET /orgs/{org}/organization-roles` | droit de `secops` donné par un rôle d'org (`all_repo_write`) : `/repos/{o}/{r}/teams` ne montre à une App que les accès directs. |
 
 Rien d'autre : ni webhook, ni permission de compte, ni OAuth. Le client refuse toute route, méthode, authentification ou paramètre hors de sa liste. La seule écriture est la création du jeton d'installation. Il ne suit aucune redirection, borne chaque réponse à 4 Mio et ne reprend jamais un corps de réponse dans une erreur.
 
