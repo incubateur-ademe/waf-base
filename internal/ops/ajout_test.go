@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,10 +16,7 @@ import (
 
 func sourceTest(t *testing.T) ([]byte, map[string]bool) {
 	t.Helper()
-	raw, err := os.ReadFile("../../inventaire.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := []byte(testInventory)
 	pol, err := policy.Load("../../policy")
 	if err != nil {
 		t.Fatal(err)

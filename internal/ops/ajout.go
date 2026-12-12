@@ -109,7 +109,7 @@ func PreparerAjout(raw []byte, platforms map[string]bool, d Demande) VueAjout {
 	}
 	switch d.Edge {
 	case "", "aucun":
-	case render.EdgeCloudflare, "proxy":
+	case render.EdgeCloudflare, render.EdgeProxy:
 		e.Edge = d.Edge
 	default:
 		v.Erreurs = append(v.Erreurs, "edge : aucun, cloudflare ou proxy")
