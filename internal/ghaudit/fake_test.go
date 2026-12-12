@@ -86,6 +86,8 @@ type fakeGH struct {
 	installs   map[string]*fakeInstall
 	members    string
 	owners     string
+	orgRoles   string
+	roleTeams  map[string]string
 	tokenPerms map[string]string
 	tokenValue string
 	blobExtra  string
@@ -136,8 +138,10 @@ func newFake(t *testing.T) *fakeGH {
 			"incubateur-ademe/waf-pilote": baseRepo(),
 		},
 		installs: map[string]*fakeInstall{
-			"incubateur-ademe": {id: 7, perms: map[string]string{"administration": "read", "contents": "read", "metadata": "read", "members": "read"}},
+			"incubateur-ademe": {id: 7, perms: map[string]string{"administration": "read", "contents": "read", "metadata": "read", "members": "read", "organization_custom_org_roles": "read"}},
 		},
+		orgRoles:   `{"total_count":3,"roles":[{"id":8132,"name":"all_repo_read","base_role":"read"},{"id":8134,"name":"all_repo_write","base_role":"write"},{"id":33679,"name":"app_manager","base_role":null}]}`,
+		roleTeams:  map[string]string{"8132": `[{"slug":"secops"}]`, "8134": `[{"slug":"core"}]`},
 		members:    `[{"login":"ops1"},{"login":"OPS2"},{"login":"ops3"}]`,
 		owners:     `[{"login":"ops1"},{"login":"patron"}]`,
 		tokenPerms: nil,
@@ -367,6 +371,14 @@ func (f *fakeGH) serve(w http.ResponseWriter, r *http.Request) {
 		f.writeJSON(w, 200, paginate(f.members, r))
 	case len(segs) == 3 && segs[0] == "orgs" && segs[2] == "members" && r.URL.Query().Get("role") == "admin":
 		f.writeJSON(w, 200, paginate(f.owners, r))
+	case len(segs) == 3 && segs[0] == "orgs" && segs[2] == "organization-roles":
+		f.writeJSON(w, 200, f.orgRoles)
+	case len(segs) == 5 && segs[0] == "orgs" && segs[2] == "organization-roles" && segs[4] == "teams":
+		t, ok := f.roleTeams[segs[3]]
+		if !ok {
+			t = `[]`
+		}
+		f.writeJSON(w, 200, paginate(t, r))
 	case len(segs) >= 3 && segs[0] == "repos":
 		f.repo(w, r, segs[1]+"/"+segs[2], segs[3:])
 	default:

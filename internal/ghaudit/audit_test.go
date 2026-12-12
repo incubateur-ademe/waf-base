@@ -316,6 +316,14 @@ func TestFormesAdmises(t *testing.T) {
 		{"waf/** et commentaire en ligne", func(_ *fakeGH, r *fakeRepo) {
 			r.files[".github/CODEOWNERS"] = fakeFile{content: "# équipe ops\n*.js @incubateur-ademe/devs\n" + strings.Replace(canonCO, "/waf/                  ", "/waf/** ", 1) + "/src/ @incubateur-ademe/devs # code de l'app\n"}
 		}},
+		{"secops en write par rôle d'org", func(f *fakeGH, r *fakeRepo) {
+			r.teams = `[{"slug":"core","permission":"admin"}]`
+			f.roleTeams["8134"] = `[{"slug":"core"},{"slug":"SecOps"}]`
+		}},
+		{"secops en pull, write par rôle d'org", func(f *fakeGH, r *fakeRepo) {
+			r.teams = `[{"slug":"secops","permission":"pull"}]`
+			f.roleTeams["8134"] = `[{"slug":"secops"}]`
+		}},
 		{"secops en admin", func(_ *fakeGH, r *fakeRepo) {
 			r.teams = `[{"slug":"SecOps","permission":"admin"}]`
 		}},
@@ -416,6 +424,9 @@ func TestErreursGlobales(t *testing.T) {
 		{"installation suspendue", func(f *fakeGH) { f.installs[opsOrg].suspended = true }, "installation suspendue"},
 		{"jeton avec un blanc", func(f *fakeGH) { f.tokenValue = "ghs_a b" }, "jeton d'installation de forme inattendue"},
 		{"équipe illisible", func(f *fakeGH) { f.status["/orgs/"+opsOrg+"/teams/secops/members"] = 403 }, "HTTP 403"},
+		{"droit des rôles d'org absent", func(f *fakeGH) { delete(f.installs[opsOrg].perms, "organization_custom_org_roles") }, "droits absents de l'installation : organization_custom_org_roles"},
+		{"rôles d'org illisibles", func(f *fakeGH) { f.status["/orgs/"+opsOrg+"/organization-roles"] = 403 }, "rôles d'organisation de incubateur-ademe : GitHub GET /orgs/incubateur-ademe/organization-roles : HTTP 403"},
+		{"équipes d'un rôle illisibles", func(f *fakeGH) { f.status["/orgs/"+opsOrg+"/organization-roles/8134/teams"] = 403 }, "HTTP 403"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
