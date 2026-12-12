@@ -77,10 +77,18 @@ func HandlerStatut(state string) http.Handler {
 	})
 }
 
-func ServirStatut(ctx context.Context, addr, state string, logf func(string, ...any)) {
+// HandlerConsole : la page de statut sur /, le formulaire d'ajout sur /ajout.
+func HandlerConsole(state string, src SourceAjout) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/ajout", HandlerAjout(src))
+	mux.Handle("/", HandlerStatut(state))
+	return mux
+}
+
+func ServirStatut(ctx context.Context, addr string, h http.Handler, logf func(string, ...any)) {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           HandlerStatut(state),
+		Handler:           h,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
