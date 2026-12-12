@@ -196,7 +196,7 @@ func Main(ctx context.Context, args []string, getenv func(string) string, stdout
 		l.Printf("%s : configuration : %s", nom, cfg.Opt.Erreurs[nom])
 	}
 	if cfg.Opt.StatutAddr != "" {
-		go ServirStatut(ctx, cfg.Opt.StatutAddr, cfg.State, l.Printf)
+		go ServirStatut(ctx, cfg.Opt.StatutAddr, HandlerConsole(cfg.State, SourceConfig(cfg)), l.Printf)
 	}
 	o := &Runner{Cfg: cfg, Deps: d, Pulse: HTTPPulse{URL: cfg.PulseURL}, Logf: l.Printf, Taches: ts}
 	o.Boucle(ctx, Interval)
