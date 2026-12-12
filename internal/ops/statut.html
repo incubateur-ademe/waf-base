@@ -17,6 +17,7 @@ ul{margin:.2rem 0;padding-left:1.2rem}
 </head>
 <body>
 <h1>WAF : statut des apps</h1>
+<p><a href="ajout">Ajouter une app</a></p>
 <p class="muet">Page générée le {{date .A}}, stages {{range $i, $s := .Stages}}{{if $i}}, {{end}}{{$s}}{{end}}. Dépôts lus le {{date .DepotsA}}.</p>
 
 <h2>Passages</h2>
