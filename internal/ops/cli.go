@@ -113,6 +113,9 @@ func Main(ctx context.Context, args []string, getenv func(string) string, stdout
 		}
 		d.Cloudflare = cf
 	}
+	if cfg.Opt.Prometheus != nil {
+		d.Trafic = ClientProm{P: *cfg.Opt.Prometheus}
+	}
 	if cmd == "status" {
 		e, err := LireEtat(cfg.State)
 		if err != nil {

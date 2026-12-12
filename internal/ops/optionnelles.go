@@ -49,6 +49,7 @@ type Optionnelles struct {
 	CloudflareToken string
 	StatutAddr      string
 	StatutURL       string
+	Prometheus      *Prometheus
 	Erreurs         map[string]string
 }
 
@@ -85,6 +86,11 @@ func chargerOptionnelles(getenv func(string) string, fgp FGP, state string) Opti
 		} else {
 			o.CloudflareToken = t
 		}
+	}
+	if p, err := chargerPrometheus(getenv); err != nil {
+		o.Erreurs[optPrometheus] = err.Error()
+	} else {
+		o.Prometheus = p
 	}
 	if addr, u, err := chargerStatut(getenv); err != nil {
 		o.Erreurs[TacheStatut] = err.Error()
