@@ -71,3 +71,13 @@ apps:
     crs_plugins: []
     resources: { memory: 1G }
     live: true
+  # Plafond relevé pour la zone api de waf/waf.yaml (5000 sur 10 s) : pic de 464 req/s sur
+  # impactco2 le 10/12/2026, sans savoir s'il venait d'une seule IP (ADR 0001).
+  impactco2-preprod:
+    repo: incubateur-ademe/impactco2
+    platform: scalingo
+    branch: develop
+    hosts: [impactco2.incubateur.ademe.dev]
+    host_header: upstream
+    crs_plugins: []
+    ceilings: { events_per_second: 500 }
