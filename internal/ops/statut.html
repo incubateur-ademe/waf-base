@@ -29,6 +29,13 @@ ul{margin:.2rem 0;padding-left:1.2rem}
 {{with .Erreurs}}<h3 class="ko">Erreurs de la page</h3><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
 {{with .Autres}}<h3 class="ko">Écarts non rattachés à une app</h3><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
 
+<h2>VM</h2>
+<table>
+<tr><th>VM</th><th>Stage</th><th>IP</th><th>Base</th><th>Répartiteur</th><th>Ressources</th><th>Provision</th></tr>
+{{range .VMs}}<tr><td>{{.Nom}}</td><td>{{.Stage}}</td><td><code>{{.IP}}</code></td><td><code>{{.Base}}</code></td><td>{{if eq .Repartiteur "aucun"}}<span class="muet">aucun</span>{{else}}<code>{{.Repartiteur}}</code>{{end}}</td><td>{{.Ressources}}</td><td>{{with .Ecarts}}<ul class="ko">{{range .}}<li>{{.}}</li>{{end}}</ul>{{else}}<span class="ok">aucun écart</span>{{end}}</td></tr>
+{{else}}<tr><td colspan="7" class="muet">aucune VM dans l'inventaire</td></tr>
+{{end}}</table>
+
 {{range .Apps}}
 <h2 id="app-{{.Nom}}">{{.Nom}}</h2>
 <table>
