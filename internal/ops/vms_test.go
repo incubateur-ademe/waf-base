@@ -76,14 +76,18 @@ func TestResolveurBase(t *testing.T) {
 		"srv1": {shared(t, "WAF_BASE", "ghcr.io/incubateur-ademe/waf-base:2.3.0", false)},
 		"srv2": {shared(t, "WAF_BASE", "", true)},
 	}}
-	team := map[string]coolify.SharedEnv{"WAF_BASE": shared(t, "WAF_BASE", "ghcr.io/incubateur-ademe/waf-base:2.2.0", false)}
+	team := map[string]coolify.SharedEnv{
+		"WAF_BASE":         shared(t, "WAF_BASE", "ghcr.io/incubateur-ademe/waf-base:2.2.0", false),
+		"CLOUDFLARE_TOKEN": shared(t, "CLOUDFLARE_TOKEN", "secret", false),
+	}
 	r := resolveurBase(context.Background(), api, team)
 	for _, c := range []struct{ ref, srv, want string }{
 		{"{{server.WAF_BASE}}", "srv1", "ghcr.io/incubateur-ademe/waf-base:2.3.0 ({{server.WAF_BASE}})"},
 		{"{{server.WAF_BASE}}", "srv1", "ghcr.io/incubateur-ademe/waf-base:2.3.0 ({{server.WAF_BASE}})"},
 		{"{{server.WAF_BASE}}", "srv2", "{{server.WAF_BASE}} (illisible)"},
 		{"{{server.WAF_BASE}}", "srv3", "{{server.WAF_BASE}} (illisible)"},
-		{"{{server.AUTRE}}", "srv1", "{{server.AUTRE}} (absente)"},
+		{"{{server.AUTRE}}", "srv1", "{{server.AUTRE}}"},
+		{"{{team.CLOUDFLARE_TOKEN}}", "", "{{team.CLOUDFLARE_TOKEN}}"},
 		{"{{team.WAF_BASE}}", "", "ghcr.io/incubateur-ademe/waf-base:2.2.0 ({{team.WAF_BASE}})"},
 		{"abc123", "srv1", "abc123"},
 	} {

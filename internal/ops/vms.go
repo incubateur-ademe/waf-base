@@ -72,8 +72,10 @@ func lignesVM(inv inventory.Inventory, stages map[string]bool, p *Provision, eca
 	return out
 }
 
-// resolveurBase lit {{team.X}} dans les variables d'équipe et {{server.X}}
-// dans celles du serveur Coolify de la VM, une fois par serveur.
+// resolveurBase lit {{team.WAF_BASE}} dans les variables d'équipe et
+// {{server.WAF_BASE}} dans celles du serveur Coolify de la VM, une fois par
+// serveur. Toute autre clé reste une référence : WAF_OPS_PROVISION pourrait
+// en citer une secrète, que la page ne doit pas rendre.
 func resolveurBase(ctx context.Context, api provision.API, team map[string]coolify.SharedEnv) func(ref, server string) string {
 	serveurs := map[string]map[string]coolify.SharedEnv{}
 	return func(ref, server string) string {
@@ -82,7 +84,7 @@ func resolveurBase(ctx context.Context, api provision.API, team map[string]cooli
 			return ref
 		}
 		portee, cle, ok := strings.Cut(strings.TrimSpace(r[2:len(r)-2]), ".")
-		if !ok {
+		if !ok || cle != "WAF_BASE" {
 			return ref
 		}
 		var m map[string]coolify.SharedEnv
