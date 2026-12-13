@@ -145,14 +145,12 @@ func PreparerAjout(raw []byte, platforms map[string]bool, d Demande) VueAjout {
 		}
 	}
 	v.Pret, v.Bloc, v.Suffixe, v.Edge = true, bloc, app.EnvSuffix(), app.Edge
-	var ips []string
 	for _, vm := range inv.VMs {
 		if vm.Stage == app.Stage {
 			v.VMs = append(v.VMs, vueVM(app, vm))
-			ips = append(ips, vm.IP)
 		}
 	}
-	v.DNS = vuesDNS(app, ips, nil, false)
+	v.DNS = vuesDNS(app, dnsAPoser(inv, app.Stage), nil, false)
 	for _, k := range kit {
 		b, _ := kitFS.ReadFile("kit/" + k.Fichier)
 		v.Fichiers = append(v.Fichiers, FichierKit{Chemin: k.Chemin, Contenu: string(b)})

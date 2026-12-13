@@ -4,10 +4,14 @@
 # edge_zones : zones Cloudflare d'une app edge: cloudflare ; wafgen provision y pose la règle waf-edge-<app> sur les hosts de l'app de chaque zone, les autres hosts vont droit aux VM WAF.
 # edge: proxy, optionnel, jamais dans defaults : mêmes en-têtes et même EDGE_SECRET_<APP>, posés par un reverse proxy de la startup (nginx ou autre) au lieu de Cloudflare ; hosts internes qui résolvent vers les VM WAF du stage, sans edge_zones.
 # vms : VM WAF par nom (waf-<nom> en hostname, apps Coolify waf-<app>-<nom>), stage prod ou preprod, IP publique que le firewall des apps autorise.
+# load_balancers : répartiteur de charge par stage (ADR 0001), IP publique que vise le DNS des hosts du stage ; le firewall des apps autorise toujours l'IP de chaque VM, par où sortent les requêtes.
 # stage: preprod, optionnel, jamais dans defaults : l'app tourne sur les VM du stage preprod ; prod par défaut.
 vms:
   "1": { stage: prod, ip: 78.232.54.148 }
+  "2": { stage: prod, ip: 212.47.241.130 }
   preprod: { stage: preprod, ip: 78.232.51.183 }
+load_balancers:
+  prod: { ip: 78.232.40.107 }
 defaults:
   ceilings: { events_per_second: 100, upload_max_size: 100MiB, detection_only_max_days: 14 }
   host_header: visitor

@@ -205,7 +205,6 @@ func Statut(ctx context.Context, cfg Config, d Deps, e Etat) (Page, error) {
 	for _, a := range appsDesStages(inv, cfg) {
 		v := VueApp{Nom: a.Name, Stage: a.Stage, Plateforme: a.Platform, Repo: a.Repo, Branche: a.Branch, Dossier: a.WafDir, Hosts: a.Hosts, Live: a.Live}
 		mode(&v, a, team, d.Now())
-		var ips []string
 		for _, vm := range inv.VMs {
 			if vm.Stage == a.Stage {
 				vv := vueVM(a, vm)
@@ -213,12 +212,11 @@ func Statut(ctx context.Context, cfg Config, d Deps, e Etat) (Page, error) {
 					vv.Trafic = &c
 				}
 				v.VMs = append(v.VMs, vv)
-				ips = append(ips, vm.IP)
 			}
 		}
 		v.Ecarts = siennes(a, ecarts, pris)
 		v.Notes = siennes(a, notes, map[int]bool{})
-		v.DNS = vuesDNS(a, ips, v.Ecarts, cc.audite)
+		v.DNS = vuesDNS(a, dnsAPoser(inv, a.Stage), v.Ecarts, cc.audite)
 		if dep, ok := depots.Depots[a.Name]; ok {
 			v.Depot = resume(dep, pol, pl)
 		}

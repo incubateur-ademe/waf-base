@@ -192,10 +192,11 @@ func dedup(l []string) []string {
 }
 
 // Audit contrôle le repo de chaque app : CODEOWNERS qui réserve waf/ à l'équipe
-// ops, équipe ops en write, aucun admin hors ops, protection de la branche
-// déployée qui exige la revue des code owners, waf/Dockerfile canonique, aucun
-// .dockerignore dans waf/. Un écart est une phrase courte pour le pulse, une
-// note un détail pour les logs ; err dit que l'audit n'a pas pu se faire.
+// ops, équipe ops en write, protection de la branche déployée qui exige la
+// revue des code owners, waf/Dockerfile canonique, aucun .dockerignore dans
+// waf/. Un admin hors ops n'est qu'une note. Un écart est une phrase courte pour
+// le pulse, une note un détail pour les logs ; err dit que l'audit n'a pas pu
+// se faire.
 func Audit(ctx context.Context, cfg Config, apps []inventory.App) (ecarts, notes []string, err error) {
 	ecarts, notes, _, err = AuditDepots(ctx, cfg, apps)
 	return ecarts, notes, err
@@ -601,8 +602,7 @@ func (a *auditor) access(ctx context.Context, tok string, t target) error {
 	}
 	if len(outside) > 0 {
 		sort.Strings(outside)
-		a.ecart(t.repo, "%d admin(s) hors de %s", len(outside), a.team)
-		a.note(t.repo, "admins hors de %s : %s", a.team, listed(outside, maxNoted))
+		a.note(t.repo, "%d admin(s) hors de %s, risque accepté : %s", len(outside), a.team, listed(outside, maxNoted))
 	}
 	return nil
 }

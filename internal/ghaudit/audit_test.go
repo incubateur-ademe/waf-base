@@ -66,6 +66,15 @@ func TestConforme(t *testing.T) {
 	}
 }
 
+func TestAdminHorsOpsEnNote(t *testing.T) {
+	f := newFake(t)
+	f.repos[pilote].collabs = `[{"login":"ops1","permissions":{"admin":true}},{"login":"dev1","permissions":{"admin":true}}]`
+	r := run(t, f, apps(pilote))
+	if r.err != nil || len(r.ecarts) != 0 || count(r.notes, "1 admin(s) hors de @incubateur-ademe/secops, risque accepté") != 1 || !strings.Contains(strings.Join(r.notes, "\n"), "dev1") {
+		t.Fatalf("err %v, écarts %q, notes %q", r.err, r.ecarts, r.notes)
+	}
+}
+
 func TestSansAppAucunAppel(t *testing.T) {
 	f := newFake(t)
 	r := run(t, f, nil)
@@ -147,9 +156,6 @@ func TestGardes(t *testing.T) {
 		{"secops en lecture", func(_ *fakeGH, r *fakeRepo) {
 			r.teams = `[{"slug":"secops","permission":"pull"}]`
 		}, "@incubateur-ademe/secops en pull, write attendu"},
-		{"admin hors ops", func(_ *fakeGH, r *fakeRepo) {
-			r.collabs = `[{"login":"ops1","permissions":{"admin":true}},{"login":"dev1","permissions":{"admin":true}}]`
-		}, "1 admin(s) hors de @incubateur-ademe/secops"},
 		{"sans PR obligatoire", func(_ *fakeGH, r *fakeRepo) {
 			r.protection = `{"enforce_admins":{"enabled":true}}`
 		}, "protection sans PR obligatoire"},
@@ -404,7 +410,7 @@ func TestAutreOrg(t *testing.T) {
 	f.repos["betagouv/fcu"] = baseRepo()
 	f.installs["betagouv"] = &fakeInstall{id: 9, perms: map[string]string{"administration": "read", "contents": "read", "metadata": "read"}}
 	r = run(t, f, apps("betagouv/fcu"))
-	if r.err != nil || !hasEcart(r, "repo hors de l'org incubateur-ademe") || !hasEcart(r, "1 admin(s) hors") {
+	if r.err != nil || !hasEcart(r, "repo hors de l'org incubateur-ademe") || hasEcart(r, "admin(s) hors") || count(r.notes, "1 admin(s) hors") != 1 {
 		t.Fatalf("err %v, écarts %q", r.err, r.ecarts)
 	}
 }
@@ -464,7 +470,7 @@ func TestPagination(t *testing.T) {
 	c = append(c, `{"login":"intrus","permissions":{"admin":true}}`)
 	f.repos[pilote].collabs = "[" + strings.Join(c, ",") + "]"
 	r := run(t, f, apps(pilote))
-	if !hasEcart(r, "1 admin(s) hors") || !strings.Contains(strings.Join(r.notes, "\n"), "intrus") {
+	if len(r.ecarts) != 0 || count(r.notes, "1 admin(s) hors") != 1 || !strings.Contains(strings.Join(r.notes, "\n"), "intrus") {
 		t.Fatalf("écarts %q notes %q", r.ecarts, r.notes)
 	}
 }
@@ -510,7 +516,7 @@ func TestDeuxDossiersSansDoublon(t *testing.T) {
 	a := apps(pilote, pilote)
 	a[0].WafDir, a[1].WafDir = "waf/a", "waf/b"
 	r := run(t, f, a)
-	if count(r.ecarts, "sans protection") != 1 || count(r.ecarts, "admin(s) hors") != 1 || count(r.notes, "admins hors") != 1 || count(r.ecarts, "aucune CODEOWNERS") != 1 {
+	if count(r.ecarts, "sans protection") != 1 || count(r.ecarts, "admin(s) hors") != 0 || count(r.notes, "admin(s) hors") != 1 || count(r.ecarts, "aucune CODEOWNERS") != 1 {
 		t.Fatalf("écarts %q notes %q", r.ecarts, r.notes)
 	}
 	n := 0

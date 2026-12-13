@@ -236,6 +236,28 @@ func TestStages(t *testing.T) {
 	if _, ok := inv.VM("2"); ok {
 		t.Fatal("VM(2) trouvée")
 	}
+	if _, ok := inv.LoadBalancer(StageProd); ok || inv.LoadBalancers != nil {
+		t.Fatalf("répartiteur sans load_balancers : %v", inv.LoadBalancers)
+	}
+}
+
+func TestLoadBalancers(t *testing.T) {
+	y := strings.Replace(base, vms, vms+"load_balancers:\n  prod: { ip: 78.232.40.107 }\n", 1) + `
+  app-a:
+    repo: incubateur-ademe/a
+    platform: scalingo
+    hosts: [a.example.org]
+`
+	inv, err := Load([]byte(y), platforms(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ip, ok := inv.LoadBalancer(StageProd); !ok || ip != "78.232.40.107" {
+		t.Fatalf("répartiteur de prod : %q, %t", ip, ok)
+	}
+	if _, ok := inv.LoadBalancer(StagePreprod); ok {
+		t.Fatal("répartiteur de preprod trouvé")
+	}
 }
 
 func TestErreurs(t *testing.T) {
@@ -296,6 +318,12 @@ func TestErreurs(t *testing.T) {
 		{"ip de vm en 0/8", strings.Replace(app(""), "51.15.20.30", "0.1.2.3", 1), "IPv4 publique attendue"},
 		{"ip de vm en double", strings.Replace(app(""), "51.15.20.30", "78.232.54.148", 1), "portée par les vm 1 et preprod"},
 		{"champ de vm inconnu", strings.Replace(app(""), "ip: 51.15.20.30 }", "ip: 51.15.20.30, server: x }", 1), "server"},
+		{"répartiteur d'un stage inconnu", strings.Replace(app(""), vms, vms+"load_balancers:\n  recette: { ip: 78.232.40.107 }\n", 1), `load_balancers : stage "recette"`},
+		{"répartiteur d'un stage sans VM", strings.Replace(app(""), "  preprod: { stage: preprod, ip: 51.15.20.30 }\n", "load_balancers:\n  preprod: { ip: 78.232.40.107 }\n", 1), "load_balancers : aucune VM du stage preprod"},
+		{"ip de répartiteur privée", strings.Replace(app(""), vms, vms+"load_balancers:\n  prod: { ip: 172.16.12.10 }\n", 1), "IPv4 publique attendue"},
+		{"ip de répartiteur d'une vm", strings.Replace(app(""), vms, vms+"load_balancers:\n  prod: { ip: 51.15.20.30 }\n", 1), "déjà portée par la vm preprod"},
+		{"ip de répartiteur en double", strings.Replace(app(""), vms, vms+"load_balancers:\n  prod: { ip: 78.232.40.107 }\n  preprod: { ip: 78.232.40.107 }\n", 1), "portée par les stages preprod et prod"},
+		{"champ de répartiteur inconnu", strings.Replace(app(""), vms, vms+"load_balancers:\n  prod: { ip: 78.232.40.107, port: 443 }\n", 1), "port"},
 	}
 	for _, c := range cases {
 		t.Run(c.nom, func(t *testing.T) {
