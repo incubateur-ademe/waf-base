@@ -81,3 +81,4 @@ apps:
     host_header: upstream
     crs_plugins: []
     ceilings: { events_per_second: 500 }
+    live: true
