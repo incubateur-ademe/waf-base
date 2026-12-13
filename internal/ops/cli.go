@@ -42,10 +42,10 @@ WAF_OPS_PROVISION est posée. Ses écarts restent dans le pulse jusqu'à l'audit
 suivant.
 
 Tâches facultatives, lancées si leurs variables sont posées : copie
-quotidienne d'acme.json et poussée des certificats sur Scalingo
-(WAF_OPS_ACME_SSH_KEY, WAF_OPS_ACME_KNOWN_HOSTS, WAF_OPS_ACME_VMS,
-WAF_OPS_FGP_ECRITURE ; à blanc tant que WAF_OPS_CERTS_POUSSEE ne vaut pas
-« oui ») ; audit GitHub horaire (WAF_OPS_GITHUB_APP_ID, WAF_OPS_GITHUB_APP_KEY) ;
+quotidienne d'acme.json des VM de WAF_OPS_ACME_VMS, celles qui émettent les
+certificats, et poussée des certificats sur Scalingo (WAF_OPS_ACME_SSH_KEY,
+WAF_OPS_ACME_KNOWN_HOSTS, WAF_OPS_ACME_VMS, WAF_OPS_FGP_ECRITURE ; à blanc tant
+que WAF_OPS_CERTS_POUSSEE ne vaut pas « oui ») ; audit GitHub horaire (WAF_OPS_GITHUB_APP_ID, WAF_OPS_GITHUB_APP_KEY) ;
 audit Cloudflare horaire (CLOUDFLARE_API_TOKEN) ; page de statut servie en
 HTTP sur WAF_OPS_STATUT_ADDR (« :3000 »), avec WAF_OPS_STATUT_URL, son URL
 publique derrière le forward-auth : chaque contrôle la demande sans session,

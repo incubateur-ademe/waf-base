@@ -187,10 +187,16 @@ func appsDesStages(inv inventory.Inventory, cfg Config) []inventory.App {
 }
 
 // CopieCertificats est le passage quotidien du lot 4 (section 3.7 du design) :
-// copie d'acme.json de chaque VM de l'inventaire, puis poussée du certificat
-// de chaque host sur le domaine Scalingo des apps live et Scalingo des stages
-// traités, par les blobs d'écriture. À blanc, rien n'est poussé : chaque
-// poussée prévue sort en note.
+// copie d'acme.json de chaque VM de l'inventaire qui figure dans
+// WAF_OPS_ACME_VMS, puis poussée du certificat de chaque host sur le domaine
+// Scalingo des apps live et Scalingo des stages traités, par les blobs
+// d'écriture. À blanc, rien n'est poussé : chaque poussée prévue sort en note.
+//
+// Derrière le répartiteur de charge, une seule VM par stage émet les
+// certificats, et les autres copient les siens (ADR 0001) : leur acme.json est
+// vide. Une VM absente de WAF_OPS_ACME_VMS n'est donc qu'une note. Un stage
+// sans aucune VM listée reste un écart, par la poussée de chacune de ses apps,
+// et le certificat servi par chaque VM est contrôlé par l'audit horaire.
 func CopieCertificats(ctx context.Context, cfg Config, d Deps, aBlanc bool) (Rapport, error) {
 	var r Rapport
 	if cfg.Opt.Certs == nil {
@@ -205,6 +211,10 @@ func CopieCertificats(ctx context.Context, cfg Config, d Deps, aBlanc bool) (Rap
 	}
 	vms := make([]certs.VM, 0, len(inv.VMs))
 	for _, v := range inv.VMs {
+		if _, ok := cfg.Opt.Certs.VMs[v.Name]; !ok {
+			r.Notes = append(r.Notes, fmt.Sprintf("vm %s : absente de %s, acme.json non copié (VM qui n'émet pas de certificat)", v.Name, certs.EnvVMs))
+			continue
+		}
 		vms = append(vms, certs.VM{Name: v.Name, Stage: v.Stage})
 	}
 	var apps []certs.App
