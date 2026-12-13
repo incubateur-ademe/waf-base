@@ -87,6 +87,7 @@ func TestStatutPage(t *testing.T) {
 		"<code>waf-pilote.incubateur.ademe.dev</code></td><td>A</td><td><code>78.232.51.183</code>",
 		"pas encore audité",
 		"<h3>Mise en service</h3>",
+		"<h2>VM</h2>",
 		"<td>Ressource waf-waf-pilote-preprod</td>",
 	} {
 		if !strings.Contains(h, want) {

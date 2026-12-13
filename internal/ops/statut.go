@@ -92,6 +92,7 @@ type Page struct {
 	DepotsA  time.Time
 	Erreurs  []string
 	Autres   []string
+	VMs      []LigneVM
 	Apps     []VueApp
 }
 
@@ -201,6 +202,11 @@ func Statut(ctx context.Context, cfg Config, d Deps, e Etat) (Page, error) {
 	for _, l := range append(append([]ligne{}, ecarts...), notes...) {
 		cc.lignes = append(cc.lignes, l.txt)
 	}
+	var txts []string
+	for _, l := range ecarts {
+		txts = append(txts, l.txt)
+	}
+	p.VMs = lignesVM(inv, cfg.Stages, cfg.Provision, txts, resolveurBase(ctx, d.Provision, team))
 	pris := map[int]bool{}
 	for _, a := range appsDesStages(inv, cfg) {
 		v := VueApp{Nom: a.Name, Stage: a.Stage, Plateforme: a.Platform, Repo: a.Repo, Branche: a.Branch, Dossier: a.WafDir, Hosts: a.Hosts, Live: a.Live}
