@@ -85,6 +85,33 @@ func TestChecklistEcarts(t *testing.T) {
 	}
 }
 
+// Une plateforme à jeton ajoute l'étape de sa variable ORIGIN_TOKEN_<APP>.
+func TestChecklistJetonOrigine(t *testing.T) {
+	v := VueApp{Mode: "block", Lock: "non posée", VMs: []VueVM{{Nom: "1", Ressource: "waf-qfdmod-1"}}}
+	team := map[string]coolify.SharedEnv{
+		"UPSTREAM_QFDMOD": shared(t, "UPSTREAM_QFDMOD", "https://ns-nginx.functions.fnc.fr-par.scw.cloud", false),
+	}
+	for _, c := range []struct {
+		platform string
+		jeton    bool
+	}{{"scaleway-serverless", true}, {"koyeb", true}, {"scalingo", false}} {
+		a := inventory.App{Name: "qfdmod", Repo: "incubateur-ademe/quefairedemesobjets", Platform: c.platform}
+		m := etapes(checklist(a, v, contexteChecklist{team: team, audite: true, provision: true}))
+		e, ok := m["Variable ORIGIN_TOKEN_QFDMOD"]
+		if ok != c.jeton {
+			t.Fatalf("%s : étape ORIGIN_TOKEN présente = %v, attendu %v", c.platform, ok, c.jeton)
+		}
+		if ok && e.Statut != etapeKO {
+			t.Errorf("%s : %q, attendu %q (variable absente)", c.platform, e.Statut, etapeKO)
+		}
+	}
+	team["ORIGIN_TOKEN_QFDMOD"] = shared(t, "ORIGIN_TOKEN_QFDMOD", "0b4e8f1c-5a2d-4c3e-9f7a-1d2b3c4d5e6f", true)
+	a := inventory.App{Name: "qfdmod", Repo: "incubateur-ademe/quefairedemesobjets", Platform: "scaleway-serverless"}
+	if e := etapes(checklist(a, v, contexteChecklist{team: team, audite: true, provision: true}))["Variable ORIGIN_TOKEN_QFDMOD"]; e.Statut != etapeOK {
+		t.Errorf("variable posée : %q (%s)", e.Statut, e.Detail)
+	}
+}
+
 func TestChecklistSansDonnees(t *testing.T) {
 	a := inventory.App{Name: "tacct", Live: true}
 	v := VueApp{Mode: "inconnu", Lock: "inconnu", VMs: []VueVM{{Nom: "1", Ressource: "waf-tacct-1"}}}

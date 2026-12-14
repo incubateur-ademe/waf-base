@@ -2,6 +2,13 @@
 
 Ce qui change à l'exécution du WAF dans l'image `ghcr.io/incubateur-ademe/waf-base`, release par release. Tri et numérotation : section [Versions](README.md#versions) du README.
 
+## [2.4.0](https://github.com/incubateur-ademe/waf-base/compare/v2.3.0...v2.4.0) (2026-12-14)
+
+
+### Nouveautés
+
+* **origines:** Scaleway Serverless en conteneur privé, clé IAM limitée aux VM WAF ([#73](https://github.com/incubateur-ademe/waf-base/issues/73)) ([bd75f3c](https://github.com/incubateur-ademe/waf-base/commit/bd75f3c48b9e2b7e9c0a7ee5202e959de7d30a30))
+
 ## [2.3.0](https://github.com/incubateur-ademe/waf-base/compare/v2.2.0...v2.3.0) (2026-12-11)
 
 

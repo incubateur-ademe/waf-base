@@ -12,7 +12,7 @@ NET=waf-e2e-$$
 FAILS=0
 
 cleanup() {
-	docker rm -f "$NET-origin" "$NET-waf" "$NET-traefik" "$NET-force" >/dev/null 2>&1 || true
+	docker rm -f "$NET-origin" "$NET-waf" "$NET-traefik" "$NET-force" "$NET-origin-scw" "$NET-scw" "$NET-scw-ko" >/dev/null 2>&1 || true
 	docker network rm "$NET" >/dev/null 2>&1 || true
 	rm -rf "$WORK"
 }
@@ -193,6 +193,74 @@ fmode=$(docker exec "$NET-force" wget -qO- http://127.0.0.1:2020/mode 2>/dev/nul
 case "$fmode" in *'mode="force"'*) ok "mode force publié sur :2020/mode";; *) ko "mode force" "$fmode";; esac
 docker rm -f "$NET-force" >/dev/null
 
+# Origine Scaleway Serverless (ADR 0002) : Host amont, clé IAM dans X-Auth-Token,
+# X-Forwarded-Host posé par le WAF. L'origine factice refuse en 403 toute requête
+# sans la clé, comme Scaleway devant un conteneur privé.
+SCW_HOST=waf-e2e-nginx.functions.fnc.fr-par.scw.cloud
+CLE=0b4e8f1c-5a2d-4c3e-9f7a-1d2b3c4d5e6f
+openssl req -newkey rsa:2048 -nodes -subj "/CN=$SCW_HOST" \
+	-keyout "$WORK/scw.key" -out "$WORK/scw.csr" >/dev/null 2>&1
+printf 'subjectAltName=DNS:%s\n' "$SCW_HOST" >"$WORK/scw-san.ext"
+openssl x509 -req -in "$WORK/scw.csr" -CA "$WORK/ca.pem" -CAkey "$WORK/ca.key" -CAcreateserial \
+	-days 1 -extfile "$WORK/scw-san.ext" -out "$WORK/scw.pem" >/dev/null 2>&1
+cat >"$WORK/scw.caddy" <<EOF
+{
+	admin off
+	auto_https off
+}
+https://:443 {
+	tls /e2e/scw.pem /e2e/scw.key
+	@cle header X-Auth-Token $CLE
+	handle @cle {
+		respond "host={host} xfh={header.X-Forwarded-Host} xfp={header.X-Forwarded-Proto}" 200
+	}
+	handle {
+		respond "cle refusee" 403
+	}
+}
+EOF
+chmod -R a+rX "$WORK"
+docker run -d --name "$NET-origin-scw" --network "$NET" --network-alias "$SCW_HOST" --user root \
+	-v "$WORK:/e2e:ro" --entrypoint /usr/bin/caddy "$BASE" run --config /e2e/scw.caddy --adapter caddyfile >/dev/null
+scw() {
+	docker run -d --name "$1" --network "$NET" \
+		-e WAF_TENANT=qfdmod -e WAF_HOSTS=qfdmo.example.org -e UPSTREAM="https://$SCW_HOST" \
+		-e WAF_PLATFORM=scaleway-serverless -e WAF_HOST_HEADER=upstream -e ORIGIN_TOKEN="$2" \
+		-e SSL_CERT_FILE=/e2e/ca.pem -v "$WORK:/e2e:ro" "$NET-tenant" >/dev/null
+}
+scw "$NET-scw" "$CLE"
+i=0
+until docker exec "$NET-scw" wget -qO- http://127.0.0.1:2020/healthz >/dev/null 2>&1; do
+	i=$((i + 1))
+	if [ $i -gt 120 ]; then
+		docker logs "$NET-scw" 2>&1 | grep -v '^{"transaction"' | tail -20
+		ko "démarrage Scaleway" "healthz jamais à 200"
+		break
+	fi
+	sleep 0.5
+done
+# Depuis la boucle locale, une plage de confiance de Caddy : un X-Forwarded-Host
+# forgé y serait gardé sans la règle du WAF.
+body=$(docker exec "$NET-scw" wget -qO- --header 'Host: qfdmo.example.org' --header 'X-Forwarded-Proto: https' \
+	--header 'X-Forwarded-Host: attaquant.example' --header 'X-Auth-Token: jeton-du-visiteur' http://127.0.0.1:8080/ 2>&1 || true)
+check "Scaleway : Host amont, X-Forwarded-Host du visiteur, clé du WAF" "$body" "host=$SCW_HOST xfh=qfdmo.example.org xfp=https"
+docker rm -f "$NET-scw" >/dev/null
+
+# Clé refusée par l'origine : le conteneur s'arrête au contrôle de démarrage.
+scw "$NET-scw-ko" 11111111-2222-4333-8444-555555555555
+i=0
+while [ "$(docker inspect -f '{{.State.Running}}' "$NET-scw-ko" 2>/dev/null)" = true ]; do
+	i=$((i + 1)); [ $i -gt 120 ] && break; sleep 0.5
+done
+if [ "$(docker inspect -f '{{.State.Running}}' "$NET-scw-ko")" = true ]; then
+	ko "Scaleway : clé refusée" "conteneur toujours en marche"
+elif docker logs "$NET-scw-ko" 2>&1 | grep -q 'clé IAM refusée par Scaleway'; then
+	ok "Scaleway : démarrage arrêté sur une clé refusée par l'origine"
+else
+	ko "Scaleway : clé refusée" "$(docker logs "$NET-scw-ko" 2>&1 | grep '^wafgen' | tail -3)"
+fi
+docker rm -f "$NET-scw-ko" >/dev/null
+
 # Refus au build et au démarrage
 mkdir -p "$WORK/hostile/coraza"
 cp "$ROOT/tests/exemple-tacct/Dockerfile" "$WORK/hostile/"
@@ -201,6 +269,8 @@ if docker build -q --build-arg WAF_BASE="$BASE" "$WORK/hostile" >/dev/null 2>&1;
 if docker build -q "$ROOT/tests/exemple-tacct" >/dev/null 2>&1; then ko "build sans WAF_BASE" "accepté"; else ok "build sans WAF_BASE refusé"; fi
 if docker run --rm -e WAF_TENANT=tacct -e WAF_HOSTS=tacct.example.org -e 'UPSTREAM={{team.UPSTREAM_TACCT}}' "$NET-tenant" >/dev/null 2>&1; then ko "variable partagée introuvable" "démarrage accepté"; else ok "démarrage refusé sur une variable « {{ »"; fi
 if docker run --rm -e WAF_TENANT=tacct -e WAF_HOSTS=tacct.example.org -e UPSTREAM=http://10.0.0.1 "$NET-tenant" >/dev/null 2>&1; then ko "origine hors liste blanche" "démarrage accepté"; else ok "démarrage refusé sur une origine hors liste blanche"; fi
+if docker run --rm -e WAF_TENANT=qfdmod -e WAF_HOSTS=qfdmo.example.org -e UPSTREAM="https://$SCW_HOST" -e WAF_PLATFORM=scaleway-serverless -e WAF_HOST_HEADER=visitor -e ORIGIN_TOKEN="$CLE" "$NET-tenant" >/dev/null 2>&1; then ko "Scaleway en Host du visiteur" "démarrage accepté"; else ok "démarrage refusé : Scaleway en Host du visiteur"; fi
+if docker run --rm -e WAF_TENANT=qfdmod -e WAF_HOSTS=qfdmo.example.org -e UPSTREAM="https://$SCW_HOST" -e WAF_PLATFORM=scaleway-serverless -e WAF_HOST_HEADER=upstream "$NET-tenant" >/dev/null 2>&1; then ko "Scaleway sans clé" "démarrage accepté"; else ok "démarrage refusé : Scaleway sans clé IAM"; fi
 docker image rm -f "$NET-tenant" >/dev/null 2>&1 || true
 
 echo

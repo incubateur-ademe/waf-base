@@ -58,8 +58,9 @@ type entry struct {
 }
 
 type vmEntry struct {
-	Stage string `yaml:"stage"`
-	IP    string `yaml:"ip"`
+	Stage     string `yaml:"stage"`
+	IP        string `yaml:"ip"`
+	PrivateIP string `yaml:"private_ip"`
 }
 
 type lbEntry struct {
@@ -79,11 +80,14 @@ const (
 )
 
 // VM est une VM WAF. Elle porte les apps de son stage, et son IP est celle que
-// le firewall de ces apps autorise.
+// le firewall de ces apps autorise. PrivateIP, son IP sur le Private Network,
+// est celle par où waf-ops la contrôle quand son stage a un répartiteur de
+// charge : 80 et 443 des VM y sont fermés au public (ADR 0001).
 type VM struct {
-	Name  string
-	Stage string
-	IP    string
+	Name      string
+	Stage     string
+	IP        string
+	PrivateIP string
 }
 
 type Inventory struct {
@@ -235,7 +239,8 @@ func Load(b []byte, platforms map[string]bool) (Inventory, error) {
 
 // parseVMs valide les VM : nom repris dans celui des apps Coolify
 // (waf-<app>-<vm>) et dans le hostname waf-<vm> que lit waf-pulse, stage connu,
-// IPv4 publique propre à chaque VM.
+// IPv4 publique propre à chaque VM, et IPv4 privée propre à chaque VM si elle
+// est donnée.
 func parseVMs(in map[string]vmEntry) ([]VM, error) {
 	if len(in) == 0 {
 		return nil, fmt.Errorf("inventaire : vms manquant, une VM au moins")
@@ -263,7 +268,19 @@ func parseVMs(in map[string]vmEntry) ([]VM, error) {
 			return nil, fmt.Errorf("inventaire : ip %s portée par les vm %s et %s", ip, o, n)
 		}
 		owner[ip] = n
-		out = append(out, VM{Name: n, Stage: v.Stage, IP: ip.String()})
+		vm := VM{Name: n, Stage: v.Stage, IP: ip.String()}
+		if v.PrivateIP != "" {
+			p, err := netip.ParseAddr(v.PrivateIP)
+			if err != nil || !p.Is4() || !p.IsPrivate() {
+				return nil, fmt.Errorf("inventaire, vm %s : private_ip %q, IPv4 privée attendue", n, v.PrivateIP)
+			}
+			if o, ok := owner[p]; ok {
+				return nil, fmt.Errorf("inventaire : private_ip %s portée par les vm %s et %s", p, o, n)
+			}
+			owner[p] = n
+			vm.PrivateIP = p.String()
+		}
+		out = append(out, vm)
 	}
 	return out, nil
 }
@@ -271,7 +288,9 @@ func parseVMs(in map[string]vmEntry) ([]VM, error) {
 // parseLoadBalancers valide les répartiteurs de charge : un par stage au plus,
 // pour un stage qui a des VM, IPv4 publique qui n'est celle d'aucune VM. Le DNS
 // des hosts du stage vise cette IP ; le firewall des origines autorise toujours
-// celle de chaque VM, par où sortent les requêtes.
+// celle de chaque VM, par où sortent les requêtes. Chaque VM d'un tel stage
+// porte sa private_ip : 80 et 443 des VM sont fermés au public, waf-ops les
+// joint par le Private Network.
 func parseLoadBalancers(in map[string]lbEntry, vms []VM) (map[string]string, error) {
 	if len(in) == 0 {
 		return nil, nil
@@ -310,6 +329,11 @@ func parseLoadBalancers(in map[string]lbEntry, vms []VM) (map[string]string, err
 		}
 		owner[ip] = s
 		out[s] = ip.String()
+	}
+	for _, v := range vms {
+		if _, ok := out[v.Stage]; ok && v.PrivateIP == "" {
+			return nil, fmt.Errorf("inventaire, vm %s : private_ip manquante, requise derrière le répartiteur du stage %s", v.Name, v.Stage)
+		}
 	}
 	return out, nil
 }
@@ -520,6 +544,9 @@ func validateRest(a App, platforms map[string]bool) error {
 	}
 	if a.HostHeader != "visitor" && a.HostHeader != "upstream" {
 		return fmt.Errorf("host_header %q : visitor ou upstream", a.HostHeader)
+	}
+	if imp := render.HostHeaderImpose(a.Platform); imp != "" && a.HostHeader != imp {
+		return fmt.Errorf("host_header %q : %s attendu pour la plateforme %s", a.HostHeader, imp, a.Platform)
 	}
 	for _, p := range a.CRSPlugins {
 		if !rePlugin.MatchString(p) {

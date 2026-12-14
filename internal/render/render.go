@@ -241,12 +241,20 @@ func reverseProxy(in *Input) (obj, error) {
 	// secret à l'origine.
 	request := obj{"set": set, "delete": []string{"CF-Connecting-IP", "X-Ademe-Edge"}}
 	headers := obj{"request": request}
-	if in.Platform == "koyeb" {
-		set["X-Ademe-Waf"] = []string{"{env.ORIGIN_TOKEN}"}
+	// set remplace la valeur qu'enverrait un visiteur.
+	if h := OriginTokenHeader(in.Platform); h != "" {
+		set[h] = []string{"{env.ORIGIN_TOKEN}"}
 	}
 	// Caddy 2.11 pose Host à l'hôte amont pour toute origine HTTPS
 	// (HTTPTransport.RequestHeaderOps) : le Host du visiteur doit être explicite.
 	set["Host"] = []string{"{http.request.host}"}
+	// Là où la plateforme impose le Host amont, X-Forwarded-Host porte seul le
+	// domaine du visiteur : il est posé ici, jamais repris d'un saut précédent.
+	// Sans cela, Caddy garderait celui d'un proxy de confiance (trusted_proxies
+	// private_ranges du Caddyfile), donc celui que Traefik laisserait passer.
+	if HostHeaderImpose(in.Platform) != "" {
+		set["X-Forwarded-Host"] = []string{"{http.request.host}"}
+	}
 	if in.HostHeader == "upstream" {
 		set["Host"] = []string{"{http.reverse_proxy.upstream.host}"}
 		headers["response"] = obj{"replace": obj{"Location": []any{obj{
@@ -288,6 +296,35 @@ const (
 // ou proxy.
 func ValidEdge(edge string) bool {
 	return edge == "" || edge == EdgeCloudflare || edge == EdgeProxy
+}
+
+// PlatformScalewayServerless : endpoint public d'un conteneur Scaleway
+// Serverless en privacy « private », appelé avec une clé IAM que sa policy
+// limite aux IP des VM WAF (docs/adr/0002-origines-scaleway-serverless.md).
+const PlatformScalewayServerless = "scaleway-serverless"
+
+// OriginTokenHeader rend l'en-tête qui porte ORIGIN_TOKEN vers l'origine d'une
+// plateforme verrouillée par un jeton, ou "" pour une plateforme verrouillée
+// autrement (firewall applicatif de Scalingo).
+func OriginTokenHeader(platform string) string {
+	switch platform {
+	case "koyeb":
+		return "X-Ademe-Waf"
+	case PlatformScalewayServerless:
+		return "X-Auth-Token"
+	}
+	return ""
+}
+
+// HostHeaderImpose rend le host_header qu'une plateforme impose, ou "" si les
+// deux valeurs conviennent. Scaleway Serverless route d'après le Host et ne
+// connaît que les domaines déclarés sur le conteneur : le domaine du visiteur
+// n'y est pas déclaré, il passe dans X-Forwarded-Host.
+func HostHeaderImpose(platform string) string {
+	if platform == PlatformScalewayServerless {
+		return "upstream"
+	}
+	return ""
 }
 
 // edgeIP reconnaît une IPv4 pointée ou une IPv6 sans zone, sous une forme que
