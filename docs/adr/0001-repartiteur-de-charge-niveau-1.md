@@ -235,18 +235,50 @@ attendue.
   `facili-tacct.incubateur.ademe.dev` chez OVH. Les logs montrent ces hosts
   servis par `waf-2`.
 
+### Fait les 13 et 14/12/2026
+
+- Bascule DNS des autres apps vers le répartiteur : préprods de qfdmod et de
+  NGC le 13/12, `facili-tacct.beta.gouv.fr`, `www` et `waf.nosgestesclimat.fr`
+  le 14/12. Tous les hosts du stage prod visent le répartiteur.
+- Entrée de `waf-1` dans le répartiteur, le 14/12 : options de Traefik comme
+  sur `waf-2`, redémarrage, puis `172.16.12.5` ajoutée aux backends `waf-443`
+  et `waf-80`. Aucune requête en échec pendant l'ajout.
+- Politique de nouvelle tentative des deux backends passée à « Try a
+  different server (redispatch) » : une connexion ratée sur une VM est
+  retentée sur l'autre.
+
+### Test de panne du 14/12/2026
+
+Mesuré par une sonde : `/__waf/healthz` de cinq hosts par l'IP du
+répartiteur, une nouvelle connexion par requête, deux par seconde environ,
+5 s de délai.
+
+- **Arrêt du proxy de `waf-2`** (Stop Proxy dans Coolify) : `waf-2` passe
+  DOWN dans les deux backends, `waf-1` sert seule. Aucune requête en échec ni
+  lente pendant l'arrêt, environ 200 requêtes.
+- **Relance du proxy de `waf-2`** : deux requêtes sans réponse en 5 s, 177
+  réussies sur 179 dans la minute. Le délai de la sonde est celui de connexion
+  du répartiteur : sans doute des connexions envoyées à `waf-2` pendant son
+  redémarrage, retentées sur `waf-1` après l'abandon de la sonde.
+- **Conséquence** : pour une maintenance, retirer d'abord la VM des backends,
+  redémarrer son proxy, puis l'y remettre une fois qu'il répond.
+- **Non testé** : une VM figée ou éteinte, qui ne refuse pas les connexions.
+  Chacune attendrait le délai de connexion (5 s) avant d'être retentée sur
+  l'autre VM, jusqu'à ce que le contrôle de santé l'écarte (3 échecs, un
+  contrôle toutes les 3 s).
+
+Par le répartiteur, avec les deux VM : `/__waf/ip` rend l'IP de l'appelant
+malgré un `X-Forwarded-For` forgé, et les Server Actions de NGC prod sont
+acceptées.
+
 ### Reste à faire
 
-1. Basculer les autres apps une par une : `facili-tacct.beta.gouv.fr` et `www`,
-   les préprods de qfdmod et de NGC (zone `incubateur.ademe.dev`),
-   `waf.nosgestesclimat.fr` (zone de NGC), puis impactco2 à son arrivée.
-2. Faire entrer `waf-1` dans le répartiteur : options de Traefik comme sur
-   `waf-2`, redémarrage, ajout aux backends. Réserver aussi son IP privée.
-3. Test de panne : arrêter une VM, vérifier que le trafic passe par l'autre.
-   Jamais une VM que le DNS d'une app vise encore.
-4. Test de charge du groupe ([`docs/charge/`](../charge/)).
-5. Fermer 80 et 443 au public sur les VM, puis resserrer l'audit DNS de
-   waf-ops au répartiteur seul et remonter les TTL.
+1. Basculer impactco2 à son arrivée.
+2. Réserver l'IP privée de `waf-1` (`172.16.12.5`) dans l'IPAM.
+3. Test de charge du groupe ([`docs/charge/`](../charge/)).
+4. Fermer 80 et 443 au public sur les VM, une fois waf-ops passé par le
+   Private Network (`private_ip` des VM dans l'inventaire), puis remonter les
+   TTL.
 
 ## Conséquences
 
