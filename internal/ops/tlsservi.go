@@ -56,8 +56,10 @@ func (t TLSServi) Feuille(ctx context.Context, ip, host string) (*x509.Certifica
 	return certs[0], nil
 }
 
-// ControleCertificats : sur chaque VM du stage de l'app, le certificat
-// présenté pour chaque host est valide pour lui et n'expire pas avant 21 jours.
+// ControleCertificats : sur chaque cible du stage de l'app (ciblesDuStage :
+// chaque VM, par son IP privée derrière un répartiteur, et le répartiteur), le
+// certificat présenté pour chaque host est valide pour lui et n'expire pas
+// avant 21 jours.
 // Une VM qui ne répond pas au premier host est injoignable : ses autres hosts
 // ne sont pas tentés. incertains compte les contrôles restés sans réponse.
 func ControleCertificats(ctx context.Context, c Certificats, a inventory.App, vmIPs []string, now time.Time) (ecarts, notes []string, incertains int) {

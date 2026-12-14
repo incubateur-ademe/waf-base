@@ -78,9 +78,12 @@ func (s IPServie) IPVue(ctx context.Context, ip, host string) (int, string, erro
 	return resp.StatusCode, strings.TrimSpace(string(body)), nil
 }
 
-// ControleIPVue : sur chaque VM du stage de l'app, /__waf/ip du premier host
-// rend une IP publique qui n'est pas celle des en-têtes forgés. vues rassemble
-// les IP rendues, pour comparer les VM et les apps entre elles.
+// ControleIPVue : sur chaque cible du stage de l'app (ciblesDuStage),
+// /__waf/ip du premier host rend une IP qui n'est pas celle des en-têtes
+// forgés. Appelé par une IP publique, il rend une IP publique, celle d'outils ;
+// appelé par une IP privée, par le Private Network, une IPv4 privée, celle
+// d'outils sur ce réseau. vues rassemble les IP rendues, pour comparer les VM
+// et les apps entre elles.
 //
 // Une VM injoignable ou un certificat refusé ne fait qu'une note :
 // ControleCertificats porte déjà l'écart.
@@ -104,6 +107,8 @@ func ControleIPVue(ctx context.Context, v VueIP, a inventory.App, vmIPs []string
 			ecarts = append(ecarts, fmt.Sprintf("%s : HTTP %d au lieu de 200", quoi, status))
 			continue
 		}
+		cible, _ := netip.ParseAddr(ip)
+		privee := cible.IsPrivate()
 		addr, perr := netip.ParseAddr(corps)
 		addr = addr.Unmap()
 		switch {
@@ -111,7 +116,9 @@ func ControleIPVue(ctx context.Context, v VueIP, a inventory.App, vmIPs []string
 			ecarts = append(ecarts, quoi+" : la réponse n'est pas une IP")
 		case addr == ipForgee:
 			ecarts = append(ecarts, quoi+" : rend l'IP forgée par en-tête, le WAF croit X-Forwarded-For, X-Real-IP, CF-Connecting-IP ou Forwarded")
-		case !addr.IsGlobalUnicast() || addr.IsPrivate():
+		case privee && (!addr.Is4() || !addr.IsPrivate()):
+			ecarts = append(ecarts, fmt.Sprintf("%s : rend %s, IPv4 privée d'outils attendue par le Private Network", quoi, addr))
+		case !privee && (!addr.IsGlobalUnicast() || addr.IsPrivate()):
 			ecarts = append(ecarts, fmt.Sprintf("%s : rend %s, une IP non publique (proxy interne pris pour l'appelant)", quoi, addr))
 		default:
 			vues = append(vues, addr)

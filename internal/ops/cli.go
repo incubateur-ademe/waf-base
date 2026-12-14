@@ -35,9 +35,11 @@ host rattaché à l'app en host_header visitor.
 
 Audit : Activity Scalingo de chaque app depuis l'audit précédent (règles et
 domaines ajoutés ou retirés, SCALINGO_FORBIDDEN_PAGE_URL), puis, si l'app est
-verrouillée, 403 du firewall sur son origine ; DNS de chaque host vers les VM
-de son stage (ou Cloudflare en edge) ; certificat servi par chaque VM à plus
-de 21 jours de l'échéance ; plan de provision vide sur chaque VM, si
+verrouillée, 403 du firewall sur son origine ; DNS de chaque host vers le
+répartiteur de son stage, ou ses VM sans répartiteur (ou Cloudflare en edge) ;
+certificat servi par chaque VM, par son IP privée derrière un répartiteur, et
+par le répartiteur, à plus de 21 jours de l'échéance ; plan de provision vide
+sur chaque VM, si
 WAF_OPS_PROVISION est posée. Ses écarts restent dans le pulse jusqu'à l'audit
 suivant.
 

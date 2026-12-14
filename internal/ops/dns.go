@@ -45,14 +45,19 @@ const (
 	maxIPsCitees = 3
 )
 
-// ipsDuStage : par stage, les IP publiques par où l'on joint ses WAF, celles de
-// ses VM puis celle de son répartiteur de charge s'il en a un. Pendant la
-// bascule vers le répartiteur, le DNS d'un host peut viser l'une ou l'autre ;
-// les contrôles du certificat servi et de /__waf/ip passent par chacune.
-func ipsDuStage(inv inventory.Inventory) map[string][]string {
+// ciblesDuStage : par stage, les adresses par où l'audit joint ses WAF en 443
+// pour le certificat servi et /__waf/ip. Derrière un répartiteur de charge, 80
+// et 443 des VM sont fermés au public (ADR 0001) : chaque VM par son IP
+// privée, puis le répartiteur par son IP publique. Sans répartiteur, chaque VM
+// par son IP publique.
+func ciblesDuStage(inv inventory.Inventory) map[string][]string {
 	ips := map[string][]string{}
 	for _, v := range inv.VMs {
-		ips[v.Stage] = append(ips[v.Stage], v.IP)
+		if _, ok := inv.LoadBalancer(v.Stage); ok {
+			ips[v.Stage] = append(ips[v.Stage], v.PrivateIP)
+		} else {
+			ips[v.Stage] = append(ips[v.Stage], v.IP)
+		}
 	}
 	for _, s := range []string{inventory.StageProd, inventory.StagePreprod} {
 		if ip, ok := inv.LoadBalancer(s); ok {
@@ -63,7 +68,8 @@ func ipsDuStage(inv inventory.Inventory) map[string][]string {
 }
 
 // dnsAPoser : la valeur des enregistrements DNS des hosts d'un stage, l'IP de
-// son répartiteur de charge s'il en a un, sinon celles de ses VM.
+// son répartiteur de charge s'il en a un, sinon celles de ses VM. C'est aussi
+// ce que l'audit DNS admet.
 func dnsAPoser(inv inventory.Inventory, stage string) []string {
 	if ip, ok := inv.LoadBalancer(stage); ok {
 		return []string{ip}
@@ -77,8 +83,10 @@ func dnsAPoser(inv inventory.Inventory, stage string) []string {
 	return out
 }
 
-// ControleDNS : chaque host de l'app résout vers les IP de son stage, celles de
-// ses VM ou de son répartiteur de charge (ipsDuStage). Une app en edge:
+// ControleDNS : chaque host de l'app résout vers les IP de son stage, celle de
+// son répartiteur de charge s'il en a un, sinon celles de ses VM (dnsAPoser).
+// Derrière un répartiteur, une IP de VM est un écart : 80 et 443 des VM y sont
+// fermés au public. Une app en edge:
 // cloudflare avec edge_zones est contrôlée host par host : un host d'une de ses
 // zones résout vers Cloudflare seul, qui pose la règle waf-edge-<app>, et un
 // host hors zone vers les IP du stage seules, puisque la règle ne le vise pas.
