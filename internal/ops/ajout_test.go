@@ -46,13 +46,22 @@ func TestPreparerAjout(t *testing.T) {
 	if len(v.VMs) != 1 || v.VMs[0].Ressource != "waf-mon-app-1" || v.Suffixe != "MON_APP" {
 		t.Errorf("VM %+v, suffixe %q", v.VMs, v.Suffixe)
 	}
+	if len(v.Changelog) != 1 || v.Changelog[0].Fichier != "scaleway/waf-1/CHANGELOG.md" {
+		t.Errorf("CHANGELOG : %+v", v.Changelog)
+	} else {
+		for _, want := range []string{"- Ajout de l'app `mon-app` (stage `prod`", "hosts `mon-app.ademe.fr`, `www.mon-app.ademe.fr`", "ressource `waf-mon-app-1`", "`wafgen provision --app mon-app --apply` avec `WAF_OPS_VM=1`", "`UPSTREAM_MON_APP`", "`LOCK_MON_APP`"} {
+			if !strings.Contains(v.Changelog[0].Texte, want) {
+				t.Errorf("entrée sans %q : %s", want, v.Changelog[0].Texte)
+			}
+		}
+	}
 	if len(v.DNS) != 2 || v.DNS[0].Valeur != v.VMs[0].IP || len(v.Fichiers) != len(kit) {
 		t.Errorf("DNS %+v, %d fichiers", v.DNS, len(v.Fichiers))
 	}
 
 	d.Stage, d.Edge, d.EdgeZones = "preprod", "cloudflare", "ademe.fr"
 	v = PreparerAjout(raw, platforms, d)
-	if !v.Pret || !strings.Contains(v.Bloc, "    stage: preprod\n") || !strings.Contains(v.Bloc, "    edge_zones: [ademe.fr]\n") || v.VMs[0].Ressource != "waf-mon-app-preprod" {
+	if !v.Pret || !strings.Contains(v.Bloc, "    stage: preprod\n") || !strings.Contains(v.Bloc, "    edge_zones: [ademe.fr]\n") || v.VMs[0].Ressource != "waf-mon-app-preprod" || v.Changelog[0].Fichier != "scaleway/waf-preprod/CHANGELOG.md" {
 		t.Fatalf("preprod cloudflare : %q\n%s", v.Erreurs, v.Bloc)
 	}
 
@@ -117,7 +126,7 @@ func TestHandlerAjout(t *testing.T) {
 		q := url.Values{"nom": {"mon-app"}, "repo": {"a/b"}, "plateforme": {plateforme}, "stage": {"preprod"}, "hosts": {"x.ademe.fr"}}
 		rec = httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ajout?"+q.Encode(), nil))
-		if !strings.Contains(rec.Body.String(), want) || !strings.Contains(rec.Body.String(), "waf-mon-app-preprod") {
+		if !strings.Contains(rec.Body.String(), want) || !strings.Contains(rec.Body.String(), "waf-mon-app-preprod") || !strings.Contains(rec.Body.String(), "<code>scaleway/waf-preprod/CHANGELOG.md</code>") {
 			t.Errorf("%s : page sans %q", plateforme, want)
 		}
 	}
