@@ -82,3 +82,14 @@ apps:
     crs_plugins: []
     ceilings: { events_per_second: 500 }
     live: true
+  # host_header: visitor : Scalingo redirige l'adresse scalingo.io de l'app vers son domaine
+  # canonique impactco2.fr, la redirection bouclerait en upstream. Plafond comme la préprod ;
+  # mémoire comme ngc-prod (125 à 210 req/s en journée, pic de 464 req/s, ADR 0001).
+  impactco2:
+    repo: incubateur-ademe/impactco2
+    platform: scalingo
+    hosts: [impactco2.fr, www.impactco2.fr]
+    host_header: visitor
+    crs_plugins: []
+    ceilings: { events_per_second: 500 }
+    resources: { memory: 1G }
