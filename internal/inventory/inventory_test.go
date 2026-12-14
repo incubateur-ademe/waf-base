@@ -241,8 +241,18 @@ func TestStages(t *testing.T) {
 	}
 }
 
+// vmsRepartiteur : la VM de prod porte son IP privée, requise derrière le
+// répartiteur de son stage.
+const vmsRepartiteur = `
+vms:
+  1: { stage: prod, ip: 78.232.54.148, private_ip: 172.16.12.5 }
+  preprod: { stage: preprod, ip: 51.15.20.30 }
+load_balancers:
+  prod: { ip: 78.232.40.107 }
+`
+
 func TestLoadBalancers(t *testing.T) {
-	y := strings.Replace(base, vms, vms+"load_balancers:\n  prod: { ip: 78.232.40.107 }\n", 1) + `
+	y := strings.Replace(base, vms, vmsRepartiteur, 1) + `
   app-a:
     repo: incubateur-ademe/a
     platform: scalingo
@@ -257,6 +267,12 @@ func TestLoadBalancers(t *testing.T) {
 	}
 	if _, ok := inv.LoadBalancer(StagePreprod); ok {
 		t.Fatal("répartiteur de preprod trouvé")
+	}
+	if v, _ := inv.VM("1"); v.PrivateIP != "172.16.12.5" || v.IP != "78.232.54.148" {
+		t.Fatalf("VM 1 : %+v", v)
+	}
+	if v, _ := inv.VM("preprod"); v.PrivateIP != "" {
+		t.Fatalf("VM preprod, sans répartiteur : %+v", v)
 	}
 }
 
@@ -324,6 +340,11 @@ func TestErreurs(t *testing.T) {
 		{"ip de répartiteur d'une vm", strings.Replace(app(""), vms, vms+"load_balancers:\n  prod: { ip: 51.15.20.30 }\n", 1), "déjà portée par la vm preprod"},
 		{"ip de répartiteur en double", strings.Replace(app(""), vms, vms+"load_balancers:\n  prod: { ip: 78.232.40.107 }\n  preprod: { ip: 78.232.40.107 }\n", 1), "portée par les stages preprod et prod"},
 		{"champ de répartiteur inconnu", strings.Replace(app(""), vms, vms+"load_balancers:\n  prod: { ip: 78.232.40.107, port: 443 }\n", 1), "port"},
+		{"vm sans ip privée derrière un répartiteur", strings.Replace(app(""), vms, vms+"load_balancers:\n  prod: { ip: 78.232.40.107 }\n", 1), "vm 1 : private_ip manquante, requise derrière le répartiteur du stage prod"},
+		{"ip privée de vm publique", strings.Replace(app(""), "ip: 51.15.20.30 }", "ip: 51.15.20.30, private_ip: 51.15.20.31 }", 1), `private_ip "51.15.20.31", IPv4 privée attendue`},
+		{"ip privée de vm en IPv6", strings.Replace(app(""), "ip: 51.15.20.30 }", "ip: 51.15.20.30, private_ip: \"fd00::5\" }", 1), "IPv4 privée attendue"},
+		{"ip privée de vm illisible", strings.Replace(app(""), "ip: 51.15.20.30 }", "ip: 51.15.20.30, private_ip: 172.16.12 }", 1), "IPv4 privée attendue"},
+		{"ip privée en double", strings.Replace(strings.Replace(app(""), "ip: 51.15.20.30 }", "ip: 51.15.20.30, private_ip: 172.16.12.5 }", 1), "ip: 78.232.54.148 }", "ip: 78.232.54.148, private_ip: 172.16.12.5 }", 1), "private_ip 172.16.12.5 portée par les vm 1 et preprod"},
 	}
 	for _, c := range cases {
 		t.Run(c.nom, func(t *testing.T) {

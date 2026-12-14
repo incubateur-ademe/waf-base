@@ -63,7 +63,7 @@ func Audit(ctx context.Context, cfg Config, d Deps, curseurs map[string]time.Tim
 		}
 	}
 	var vues []netip.Addr
-	ips := ipsDuStage(inv)
+	cibles := ciblesDuStage(inv)
 	for _, a := range inv.Apps {
 		if !cfg.Stages[a.Stage] || !a.Live {
 			continue
@@ -71,17 +71,17 @@ func Audit(ctx context.Context, cfg Config, d Deps, curseurs map[string]time.Tim
 		var x Rapport
 		n := 0
 		if d.DNS != nil {
-			ecarts, notes, inc := ControleDNS(ctx, d.DNS, a, ips[a.Stage])
+			ecarts, notes, inc := ControleDNS(ctx, d.DNS, a, dnsAPoser(inv, a.Stage))
 			x.ajout(a.Name, ecarts, notes)
 			n += inc
 		}
 		if d.Certs != nil {
-			ecarts, notes, inc := ControleCertificats(ctx, d.Certs, a, ips[a.Stage], now)
+			ecarts, notes, inc := ControleCertificats(ctx, d.Certs, a, cibles[a.Stage], now)
 			x.ajout(a.Name, ecarts, notes)
 			n += inc
 		}
 		if d.IPVue != nil {
-			ecarts, notes, inc, v := ControleIPVue(ctx, d.IPVue, a, ips[a.Stage])
+			ecarts, notes, inc, v := ControleIPVue(ctx, d.IPVue, a, cibles[a.Stage])
 			x.ajout(a.Name, ecarts, notes)
 			n += inc
 			vues = append(vues, v...)
@@ -94,13 +94,9 @@ func Audit(ctx context.Context, cfg Config, d Deps, curseurs map[string]time.Tim
 		r.Ecarts = append(r.Ecarts, x.Ecarts...)
 		r.Notes = append(r.Notes, x.Notes...)
 	}
-	switch u := ipVuesUniques(vues); len(u) {
-	case 0:
-	case 1:
-		r.Notes = append(r.Notes, "IP d'outils vue par /__waf/ip : "+u[0])
-	default:
-		r.Ecarts = append(r.Ecarts, "/__waf/ip rend des IP différentes selon la VM ou l'app : "+strings.Join(u, ", "))
-	}
+	ecartsVues, notesVues := bilanIPVues(vues)
+	r.Ecarts = append(r.Ecarts, ecartsVues...)
+	r.Notes = append(r.Notes, notesVues...)
 	switch {
 	case cfg.Provision == nil:
 		r.Notes = append(r.Notes, "WAF_OPS_PROVISION absente : plan de provision non contrôlé")
@@ -122,6 +118,35 @@ func Audit(ctx context.Context, cfg Config, d Deps, curseurs map[string]time.Tim
 		return r, next, fmt.Errorf("%d contrôle(s) sans réponse, audit relancé dans %s", incertains, relanceTache)
 	}
 	return r, next, nil
+}
+
+// bilanIPVues compare les IP rendues par /__waf/ip. Par une IP publique, le WAF
+// voit l'IP publique d'outils ; par le Private Network, son IP privée. Chacune
+// est attendue seule sur toutes les VM et toutes les apps.
+func bilanIPVues(vues []netip.Addr) (ecarts, notes []string) {
+	var publiques, privees []netip.Addr
+	for _, v := range vues {
+		if v.IsPrivate() {
+			privees = append(privees, v)
+		} else {
+			publiques = append(publiques, v)
+		}
+	}
+	switch u := ipVuesUniques(publiques); len(u) {
+	case 0:
+	case 1:
+		notes = append(notes, "IP d'outils vue par /__waf/ip : "+u[0])
+	default:
+		ecarts = append(ecarts, "/__waf/ip rend des IP différentes selon la VM ou l'app : "+strings.Join(u, ", "))
+	}
+	switch u := ipVuesUniques(privees); len(u) {
+	case 0:
+	case 1:
+		notes = append(notes, "IP privée d'outils vue par /__waf/ip sur le Private Network : "+u[0])
+	default:
+		ecarts = append(ecarts, "/__waf/ip rend des IP privées différentes selon la VM ou l'app : "+strings.Join(u, ", "))
+	}
+	return ecarts, notes
 }
 
 // preambule lit l'inventaire et les variables d'équipe pour une tâche. Les
