@@ -104,3 +104,4 @@ apps:
     canonical: quefairedemesdechets.ademe.fr
     host_header: upstream
     crs_plugins: []
+    live: true
