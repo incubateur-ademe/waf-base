@@ -176,7 +176,7 @@ func wantEnvs(app inventory.App, cfg Config) []envWant {
 		{key: "WAF_UNINSPECTED_PATHS", shared: "UNINSPECTED_PATHS_" + sfx},
 		{key: "WAF_FORCE_DETECTION", shared: "FORCE_DETECTION_" + sfx},
 	}
-	if app.Platform == "koyeb" {
+	if render.OriginTokenHeader(app.Platform) != "" {
 		out = append(out, envWant{key: "ORIGIN_TOKEN", shared: "ORIGIN_TOKEN_" + sfx, required: true})
 	}
 	edgeSecret := envWant{key: "WAF_EDGE_SECRET", omitEmpty: true}

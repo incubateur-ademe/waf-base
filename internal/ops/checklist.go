@@ -6,6 +6,7 @@ import (
 
 	"github.com/incubateur-ademe/waf-base/internal/coolify"
 	"github.com/incubateur-ademe/waf-base/internal/inventory"
+	"github.com/incubateur-ademe/waf-base/internal/render"
 )
 
 const (
@@ -58,14 +59,19 @@ func checklist(a inventory.App, v VueApp, c contexteChecklist) []Etape {
 		add("Dossier waf/ dans le dépôt", etapeOK, "lint sans erreur au commit "+court(d.Commit))
 	}
 
-	up := "UPSTREAM_" + a.EnvSuffix()
-	switch s := teamValue(c.team, up); {
-	case c.team == nil:
-		add("Variable "+up, etapeInconnu, "variables d'équipe illisibles")
-	case !s.exists:
-		add("Variable "+up, etapeKO, "absente des variables d'équipe SecOps")
-	default:
-		add("Variable "+up, etapeOK, "posée")
+	variable := func(nom string) {
+		switch s := teamValue(c.team, nom); {
+		case c.team == nil:
+			add("Variable "+nom, etapeInconnu, "variables d'équipe illisibles")
+		case !s.exists:
+			add("Variable "+nom, etapeKO, "absente des variables d'équipe SecOps")
+		default:
+			add("Variable "+nom, etapeOK, "posée")
+		}
+	}
+	variable("UPSTREAM_" + a.EnvSuffix())
+	if render.OriginTokenHeader(a.Platform) != "" {
+		variable("ORIGIN_TOKEN_" + a.EnvSuffix())
 	}
 
 	for _, vm := range v.VMs {

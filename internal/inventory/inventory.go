@@ -545,6 +545,9 @@ func validateRest(a App, platforms map[string]bool) error {
 	if a.HostHeader != "visitor" && a.HostHeader != "upstream" {
 		return fmt.Errorf("host_header %q : visitor ou upstream", a.HostHeader)
 	}
+	if imp := render.HostHeaderImpose(a.Platform); imp != "" && a.HostHeader != imp {
+		return fmt.Errorf("host_header %q : %s attendu pour la plateforme %s", a.HostHeader, imp, a.Platform)
+	}
 	for _, p := range a.CRSPlugins {
 		if !rePlugin.MatchString(p) {
 			return fmt.Errorf("crs_plugins : %q", p)

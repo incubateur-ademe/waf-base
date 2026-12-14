@@ -44,6 +44,26 @@ var watchedEnv = regexp.MustCompile(`^(WAF_|UPSTREAM$|ORIGIN_TOKEN$)`)
 // espace n'est retirée avant le contrôle.
 var reEdgeSecret = regexp.MustCompile(`^[A-Za-z0-9_-]{32,}$`)
 
+// Clé secrète d'une clé d'API IAM Scaleway : un UUID. Une access key (SCW…)
+// collée à sa place est refusée au démarrage plutôt qu'au premier appel.
+var reScalewaySecretKey = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// checkOriginToken vérifie ORIGIN_TOKEN pour une plateforme verrouillée par un
+// jeton. Caddy l'envoie tel quel : aucune espace n'est retirée.
+func checkOriginToken(platform, token string) error {
+	switch platform {
+	case "koyeb":
+		if len(token) < 32 {
+			return fmt.Errorf("ORIGIN_TOKEN manquant ou trop court pour une origine Koyeb")
+		}
+	case render.PlatformScalewayServerless:
+		if !reScalewaySecretKey.MatchString(token) {
+			return fmt.Errorf("ORIGIN_TOKEN manquant ou invalide pour une origine %s : clé secrète IAM attendue (UUID)", platform)
+		}
+	}
+	return nil
+}
+
 // Inputs lit et vérifie les variables posées par wafgen provision.
 func Inputs(p Paths, pol *policy.Policy, lr *lint.Result, now time.Time) (*render.Input, error) {
 	for _, kv := range os.Environ() {
@@ -97,12 +117,15 @@ func Inputs(p Paths, pol *policy.Policy, lr *lint.Result, now time.Time) (*rende
 	if !pol.OrigineAdmise(platform, upstream) {
 		return nil, fmt.Errorf("UPSTREAM %q hors des motifs de policy/origines.yaml pour %s", upstream, platform)
 	}
-	if platform == "koyeb" && len(os.Getenv("ORIGIN_TOKEN")) < 32 {
-		return nil, fmt.Errorf("ORIGIN_TOKEN manquant ou trop court pour une origine Koyeb")
+	if err := checkOriginToken(platform, os.Getenv("ORIGIN_TOKEN")); err != nil {
+		return nil, err
 	}
 	hh := envOr("WAF_HOST_HEADER", "visitor")
 	if hh != "visitor" && hh != "upstream" {
 		return nil, fmt.Errorf("WAF_HOST_HEADER : visitor ou upstream")
+	}
+	if imp := render.HostHeaderImpose(platform); imp != "" && hh != imp {
+		return nil, fmt.Errorf("WAF_HOST_HEADER %q : %s attendu pour la plateforme %s", hh, imp, platform)
 	}
 	ceil, err := render.ParseCeilings(os.Getenv("WAF_CEILINGS"))
 	if err != nil {
@@ -477,8 +500,8 @@ func originCheck(in *render.Input, logf func(string, ...any)) error {
 		}
 	}
 	req.Header.Set("User-Agent", "wafgen-origin-check")
-	if in.Platform == "koyeb" {
-		req.Header.Set("X-Ademe-Waf", os.Getenv("ORIGIN_TOKEN"))
+	if h := render.OriginTokenHeader(in.Platform); h != "" {
+		req.Header.Set(h, os.Getenv("ORIGIN_TOKEN"))
 	}
 	cl := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := cl.Do(req)
@@ -500,6 +523,10 @@ func originCheck(in *render.Input, logf func(string, ...any)) error {
 		return errors.New("origine : 403 du firewall applicatif Scalingo, l'IP de cette VM manque dans ses règles")
 	case (resp.StatusCode == 401 || resp.StatusCode == 403) && in.Platform == "koyeb":
 		return fmt.Errorf("origine : %d, jeton refusé par le middleware", resp.StatusCode)
+	// La réponse exacte du refus Scaleway reste à relever (ADR 0002) : tout 401
+	// ou 403 sur la racine arrête le démarrage, comme pour Koyeb.
+	case (resp.StatusCode == 401 || resp.StatusCode == 403) && in.Platform == render.PlatformScalewayServerless:
+		return fmt.Errorf("origine : %d, clé IAM refusée par Scaleway : clé révoquée, policy ContainersPrivateAccess absente, ou IP de cette VM hors de sa condition", resp.StatusCode)
 	case resp.StatusCode >= 500:
 		logf("origine : statut %d (journalisé, pas bloquant)", resp.StatusCode)
 	default:

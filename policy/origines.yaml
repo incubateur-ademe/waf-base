@@ -4,7 +4,9 @@ scalingo:
   - '^https://[a-z0-9][a-z0-9-]{0,62}\.osc-secnum-fr1\.scalingo\.io$'
 koyeb:
   - '^https://[a-z0-9][a-z0-9-]{0,62}\.koyeb\.app$'
+# Endpoint public d'un conteneur Serverless en privacy « private », région fr-par.
+# Verrou : clé IAM limitée aux IP des VM WAF (docs/adr/0002-origines-scaleway-serverless.md).
 scaleway-serverless:
-  - '^https://[a-z0-9-]{1,64}\.[a-z0-9-]{1,64}\.internal$'
+  - '^https://[a-z0-9][a-z0-9-]{0,62}\.functions\.fnc\.fr-par\.scw\.cloud$'
 coolify: []
 vm: []

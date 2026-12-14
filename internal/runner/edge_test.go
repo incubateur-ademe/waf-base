@@ -122,6 +122,13 @@ SecRule REMOTE_ADDR "@ipMatch 198.51.100.66,2001:db8::66" "id:102,phase:1,deny,s
 // aussi à la boucle locale et logs écrits dans des fichiers.
 func caddyEdge(t *testing.T, origin, logs, edge string) (string, *render.Input) {
 	t.Helper()
+	return caddyApp(t, origin, logs, func(in *render.Input) { in.Edge = edge })
+}
+
+// caddyApp est caddyEdge pour une app quelconque : regle modifie l'Input
+// (plateforme, host_header, edge) avant le rendu.
+func caddyApp(t *testing.T, origin, logs string, regle func(*render.Input)) (string, *render.Input) {
+	t.Helper()
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	waf := &tenant.Config{Version: 1}
@@ -129,9 +136,10 @@ func caddyEdge(t *testing.T, origin, logs, edge string) (string, *render.Input) 
 	waf.RateLimits.Zones = []tenant.Zone{{Name: "limite", Paths: []string{"/limite"}, Events: 2, Window: "1m"}}
 	in := &render.Input{
 		Etc: "/etc/waf", State: t.TempDir(), Tenant: "edge", Hosts: []string{"edge.example.org"},
-		HostHeader: "visitor", Platform: "scalingo", Upstream: origin, Edge: edge,
+		HostHeader: "visitor", Platform: "scalingo", Upstream: origin,
 		WAF: waf, TenantFiles: map[string]bool{}, Now: time.Now(),
 	}
+	regle(in)
 	base, err := os.ReadFile("../render/testdata/base.json")
 	if err != nil {
 		t.Fatal(err)
