@@ -9,7 +9,62 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      go: ${{ steps.filtre.outputs.go }}
+      image: ${{ steps.filtre.outputs.image }}
+      workflows: ${{ steps.filtre.outputs.workflows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # go, image et workflows sont des checks requis : un job sauté compte comme réussi,
+      # un workflow non déclenché laisserait la PR en attente. D'où un filtre par job et
+      # non un paths: sur le workflow. Si ce job échoue, les sorties sont vides et les
+      # jobs suivants tournent tous.
+      - id: filtre
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tout() { printf 'go=full\nimage=true\nworkflows=true\n' >> "$GITHUB_OUTPUT"; exit 0; }
+          if [ "$EVENT" = pull_request ]; then
+            range="$PR_BASE...$PR_HEAD"
+          elif [[ "$BEFORE" =~ ^0+$ ]] || [ -z "$BEFORE" ]; then
+            tout
+          else
+            range="$BEFORE..$SHA"
+          fi
+          liste="$RUNNER_TEMP/fichiers"
+          git -c core.quotePath=false diff --name-only -z "$range" > "$liste" || tout
+          go=false inv=false image=false workflows=false
+          while IFS= read -r -d '' f; do
+            case "$f" in
+              .github/workflows/ci.yml) go=true image=true workflows=true ;;
+              inventaire.yaml) inv=true ;;
+            esac
+            case "$f" in
+              *.go|go.mod|go.sum|internal/*|cmd/*|policy/*|tests/exemple-tacct/*|tests/vuln/*) go=true ;;
+            esac
+            case "$f" in
+              *.go|go.mod|go.sum|internal/*|cmd/*|policy/*|Dockerfile|.dockerignore|ops/*|caddy/*|coraza/*|crs/*|plugins/*|tests/e2e/*|tests/exemple-tacct/*) image=true ;;
+            esac
+            case "$f" in
+              .github/*|lint/*|release-please-config.json|.release-please-manifest.json) workflows=true ;;
+            esac
+          done < "$liste"
+          tr '\0' '\n' < "$liste"
+          if [ "$go" = true ]; then go=full; elif [ "$inv" = true ]; then go=inventaire; fi
+          printf 'go=%s\nimage=%s\nworkflows=%s\n' "$go" "$image" "$workflows" | tee -a "$GITHUB_OUTPUT"
   go:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.go != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -19,11 +74,19 @@ jobs:
         with:
           go-version: "1.27.5"
           cache: false
-      - run: test -z "$(gofmt -l .)"
-      - run: go vet ./...
-      - run: go test ./...
-      - run: tests/vuln/govulncheck.sh
+      - if: ${{ needs.changes.outputs.go == 'inventaire' }}
+        run: go test -run '^TestInventaireDuRepo$' ./internal/inventory/
+      - if: ${{ needs.changes.outputs.go != 'inventaire' }}
+        run: test -z "$(gofmt -l .)"
+      - if: ${{ needs.changes.outputs.go != 'inventaire' }}
+        run: go vet ./...
+      - if: ${{ needs.changes.outputs.go != 'inventaire' }}
+        run: go test ./...
+      - if: ${{ needs.changes.outputs.go != 'inventaire' }}
+        run: tests/vuln/govulncheck.sh
   image:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.image != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,6 +110,8 @@ jobs:
           grep -q "variables manquantes : COOLIFY_URL, COOLIFY_TOKEN, WAF_OPS_STAGES, WAF_OPS_FGP, WAF_OPS_FGP_KEY, WAF_OPS_PULSE_URL" <<<"$out"
           grep -q "variables manquantes : COOLIFY_URL, COOLIFY_TOKEN" <<<"$prov"
   workflows:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.workflows != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
