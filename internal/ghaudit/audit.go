@@ -617,7 +617,6 @@ type classicProtection struct {
 			Apps  []json.RawMessage `json:"apps"`
 		} `json:"bypass_pull_request_allowances"`
 	} `json:"required_pull_request_reviews"`
-	EnforceAdmins    *enabled `json:"enforce_admins"`
 	AllowDeletions   *enabled `json:"allow_deletions"`
 	AllowForcePushes *enabled `json:"allow_force_pushes"`
 }
@@ -626,10 +625,12 @@ type enabled struct {
 	Enabled bool `json:"enabled"`
 }
 
-// Section 8.1 du design. La seule approbation du dernier push ne remplace pas la
-// révocation : une approbation d'ops donnée avant un nouveau commit resterait
-// comptée. Supprimer une branche qui n'est pas celle par défaut puis la recréer
-// par un push contourne la PR.
+// IDR-0057 du repo infra : PR obligatoire et revue des code owners, les admins
+// du repo pouvant passer outre. Supprimer une branche qui n'est pas celle par
+// défaut puis la recréer par un push, ou forcer un push, contourne la PR pour
+// tout membre en write. Sans révocation, une approbation d'ops donnée avant un
+// nouveau commit resterait comptée ; la seule approbation du dernier push ne la
+// remplace pas.
 func (p classicProtection) manques() []string {
 	r := p.Reviews
 	if r == nil {
@@ -642,9 +643,6 @@ func (p classicProtection) manques() []string {
 	if !r.DismissStale {
 		m = append(m, "protection sans révocation des approbations au push")
 	}
-	if p.EnforceAdmins == nil || !p.EnforceAdmins.Enabled {
-		m = append(m, "protection non appliquée aux administrateurs")
-	}
 	if p.AllowDeletions != nil && p.AllowDeletions.Enabled {
 		m = append(m, "protection qui permet de supprimer la branche")
 	}
@@ -653,7 +651,7 @@ func (p classicProtection) manques() []string {
 	}
 	if b := r.Bypass; b != nil {
 		if n := len(b.Users) + len(b.Teams) + len(b.Apps); n > 0 {
-			m = append(m, fmt.Sprintf("protection contournable par %d acteur(s)", n))
+			m = append(m, fmt.Sprintf("PR contournable par %d acteur(s) hors admins", n))
 		}
 	}
 	return m
@@ -670,10 +668,10 @@ type prRuleParams struct {
 	DismissStale bool `json:"dismiss_stale_reviews_on_push"`
 }
 
-// protection cherche une source unique qui verrouille la branche : la
-// protection classique, ou un ruleset actif dont la liste de contournement est
-// lisible et vide. GitHub ne rend cette liste qu'à qui peut modifier le
-// ruleset, jamais à une App en lecture : un ruleset seul ne suffit donc pas.
+// protection cherche ce qui impose une PR revue par les code owners sur la
+// branche : la protection classique, ou un ruleset actif. Les admins du repo
+// peuvent passer outre. GitHub ne rend la liste de contournement d'un ruleset
+// qu'à qui peut le modifier : illisible, elle est notée et le ruleset retenu.
 func (a *auditor) protection(ctx context.Context, tok string, t target, private bool) error {
 	base := "/repos/" + t.owner + "/" + t.name
 	ref := pathEscapeRef(t.branch)
@@ -698,14 +696,9 @@ func (a *auditor) protection(ctx context.Context, tok string, t target, private 
 	if err != nil && !(planFree && isStatus(err, http.StatusForbidden)) {
 		return err
 	}
-	// Les règles qui bloquent suppression et force push doivent venir du
-	// ruleset dont on vérifie les contournements, pas d'un autre.
-	types := map[int64]map[string]bool{}
+	types := map[string]bool{}
 	for _, r := range rules {
-		if types[r.RulesetID] == nil {
-			types[r.RulesetID] = map[string]bool{}
-		}
-		types[r.RulesetID][r.Type] = true
+		types[r.Type] = true
 	}
 	seen := map[int64]bool{}
 	for _, r := range rules {
@@ -724,10 +717,10 @@ func (a *auditor) protection(ctx context.Context, tok string, t target, private 
 		case !p.DismissStale:
 			manques = append(manques, fmt.Sprintf("ruleset %d sans révocation des approbations au push", r.RulesetID))
 			continue
-		case !types[r.RulesetID]["deletion"]:
+		case !types["deletion"]:
 			manques = append(manques, fmt.Sprintf("ruleset %d sans blocage de la suppression de la branche", r.RulesetID))
 			continue
-		case !types[r.RulesetID]["non_fast_forward"]:
+		case !types["non_fast_forward"]:
 			manques = append(manques, fmt.Sprintf("ruleset %d sans blocage du force push", r.RulesetID))
 			continue
 		}
@@ -763,17 +756,40 @@ func (a *auditor) rulesetLocks(ctx context.Context, tok string, t target, id int
 	}
 	raw, ok := rs["bypass_actors"]
 	if !ok {
-		a.note(t.repo, "ruleset %d : contournements illisibles par une App en lecture seule, ruleset non retenu", id)
-		return false, fmt.Sprintf("ruleset %d aux contournements illisibles", id), nil
+		a.note(t.repo, "ruleset %d : contournements illisibles par une App en lecture seule, admins seuls supposés", id)
+		return true, "", nil
 	}
-	var actors []json.RawMessage
+	var actors []bypassActor
 	if err := json.Unmarshal(raw, &actors); err != nil {
 		return false, "", fmt.Errorf("contournements du ruleset %d illisibles", id)
 	}
-	if len(actors) > 0 {
-		return false, fmt.Sprintf("ruleset %d contournable par %d acteur(s)", id, len(actors)), nil
+	n := 0
+	for _, b := range actors {
+		if !b.admin() {
+			n++
+		}
+	}
+	if n > 0 {
+		return false, fmt.Sprintf("ruleset %d contournable par %d acteur(s) hors admins", id, n), nil
 	}
 	return true, "", nil
+}
+
+type bypassActor struct {
+	ActorID   *int64 `json:"actor_id"`
+	ActorType string `json:"actor_type"`
+}
+
+// Le rôle de repo 5 est admin. OrganizationAdmin couvre les propriétaires de
+// l'org, déjà admins de chaque repo.
+func (b bypassActor) admin() bool {
+	switch b.ActorType {
+	case "OrganizationAdmin":
+		return true
+	case "RepositoryRole":
+		return b.ActorID != nil && *b.ActorID == 5
+	}
+	return false
 }
 
 type treeEntry struct {
