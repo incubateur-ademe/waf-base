@@ -65,6 +65,23 @@ type VueAjout struct {
 	DNS            []VueDNS
 	Suffixe        string
 	Edge           string
+	Changelog      []EntreeChangelog
+}
+
+// EntreeChangelog : la ligne à poser sous « Non appliqué » du CHANGELOG de la
+// VM dans le repo infra, un sous-projet scaleway/waf-<vm> par VM.
+type EntreeChangelog struct {
+	Fichier, Texte string
+}
+
+func entreeChangelog(a inventory.App, vm VueVM) EntreeChangelog {
+	hosts := make([]string, len(a.Hosts))
+	for i, h := range a.Hosts {
+		hosts[i] = "`" + h + "`"
+	}
+	t := fmt.Sprintf("- Ajout de l'app `%s` (stage `%s`, plateforme `%s`, dépôt `%s`, hosts %s) : entrée d'inventaire de `waf-base` en `live: false`, ressource `%s` à créer par `wafgen provision --app %s --apply` avec `WAF_OPS_VM=%s`. Restent `UPSTREAM_%s`, le DNS, `live: true` et `LOCK_%s`.",
+		a.Name, a.Stage, a.Platform, a.Repo, strings.Join(hosts, ", "), vm.Ressource, a.Name, vm.Nom, a.EnvSuffix(), a.EnvSuffix())
+	return EntreeChangelog{Fichier: "scaleway/waf-" + vm.Nom + "/CHANGELOG.md", Texte: t}
 }
 
 // L'ordre des champs est celui des apps de inventaire.yaml.
@@ -147,7 +164,9 @@ func PreparerAjout(raw []byte, platforms map[string]bool, d Demande) VueAjout {
 	v.Pret, v.Bloc, v.Suffixe, v.Edge = true, bloc, app.EnvSuffix(), app.Edge
 	for _, vm := range inv.VMs {
 		if vm.Stage == app.Stage {
-			v.VMs = append(v.VMs, vueVM(app, vm))
+			vv := vueVM(app, vm)
+			v.VMs = append(v.VMs, vv)
+			v.Changelog = append(v.Changelog, entreeChangelog(app, vv))
 		}
 	}
 	v.DNS = vuesDNS(app, dnsAPoser(inv, app.Stage), nil, false)
