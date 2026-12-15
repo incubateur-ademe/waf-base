@@ -13,6 +13,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          for id in $(gh api "repos/$REPO/actions/workflows" --jq '.workflows[] | select(.path | test("crs-nightly|keepalive")) | .id'); do
+          for id in $(gh api "repos/$REPO/actions/workflows" --jq '.workflows[] | select(.path | test("crs-nightly|keepalive|/ci\\.yml$")) | .id'); do
             gh api -X PUT "repos/$REPO/actions/workflows/$id/enable"
           done
