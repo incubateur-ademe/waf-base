@@ -62,12 +62,17 @@ ol li{margin:.3rem 0}
 <h2>4. Ensuite</h2>
 <ol>
 <li>Variable d'équipe <code>UPSTREAM_{{.Suffixe}}</code> dans Coolify (équipe SecOps) : URL de l'origine, saisie dans l'UI.{{if eq .Edge "proxy"}} Et <code>EDGE_SECRET_{{.Suffixe}}</code>, à transmettre à la startup pour son proxy.{{end}}{{if eq .Edge "cloudflare"}} <code>EDGE_SECRET_{{.Suffixe}}</code> est créée par <code>provision</code>.{{end}}</li>
-<li>PR d'inventaire fusionnée, puis <code>wafgen provision --app {{.D.Nom}}</code> : relire le plan, puis <code>--apply</code>.</li>
+<li>PR d'inventaire fusionnée, puis <code>wafgen provision --app {{.D.Nom}}</code> une fois par VM, avec son <code>WAF_OPS_VM</code> ({{range $i, $v := .VMs}}{{if $i}}, {{end}}<code>{{$v.Nom}}</code>{{end}}) et les UUID de son serveur et de sa destination : relire le plan, puis <code>--apply</code>.</li>
 <li>Redéployer {{range $i, $v := .VMs}}{{if $i}}, {{end}}<code>{{$v.Ressource}}</code>{{end}} : <code>provision</code> ne déploie pas.</li>
 <li>Contrôler hors trafic : conteneur sain, mode <code>block</code>, attaque canonique bloquée.</li>
 <li>Poser le DNS ci-dessus, puis passer l'app en <code>live: true</code> par une PR d'inventaire.</li>
 <li>{{if eq .D.Plateforme "scalingo"}}Fermer l'origine par le verrou Scalingo (firewall de l'app limité aux IP des VM WAF) et poser <code>LOCK_{{.Suffixe}}</code>.{{else}}Fermer l'origine aux seules IP des VM WAF, par le moyen de la plateforme <code>{{.D.Plateforme}}</code>, puis poser <code>LOCK_{{.Suffixe}}</code>.{{end}}</li>
 </ol>
+<h2>5. CHANGELOG du repo infra</h2>
+<p>À poser sous « Non appliqué », dans le repo infra, quand la PR d'inventaire de <code>waf-base</code> est ouverte. Une entrée par VM :</p>
+{{range .Changelog}}<h3><code>{{.Fichier}}</code></h3>
+<pre>{{.Texte}}</pre>
+{{end}}
 <p>Une fois l'app live, sa fiche sur la page de statut suit le DNS, le certificat, le trafic et les liens vers ses logs.</p>
 {{end}}
 </body>

@@ -75,6 +75,46 @@ func TestAdminHorsOpsEnNote(t *testing.T) {
 	}
 }
 
+func TestProtectionAllegee(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(r *fakeRepo)
+		note   string
+	}{
+		{"non appliquée aux admins", func(r *fakeRepo) {
+			r.protection = strings.Replace(protOK, `"enforce_admins":{"enabled":true}`, `"enforce_admins":{"enabled":false}`, 1)
+		}, ""},
+		{"ruleset aux contournements illisibles", func(r *fakeRepo) {
+			r.protection = ""
+			r.rules = rulesWith(prRuleOK)
+			r.rulesets["42"] = rulesetNoB
+		}, "ruleset 42 : contournements illisibles par une App en lecture seule, admins seuls supposés"},
+		{"ruleset contournable par les admins", func(r *fakeRepo) {
+			r.protection = ""
+			r.rules = rulesWith(prRuleOK)
+			r.rulesets["42"] = strings.Replace(rulesetNoB, `"rules":[]`, `"rules":[],"bypass_actors":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"},{"actor_id":null,"actor_type":"OrganizationAdmin","bypass_mode":"always"}]`, 1)
+		}, ""},
+		{"suppression et force push bloqués par un autre ruleset", func(r *fakeRepo) {
+			r.protection = ""
+			r.rules = "[" + prRuleOK + `,{"type":"deletion","ruleset_id":43},{"type":"non_fast_forward","ruleset_id":43}]`
+			r.rulesets["42"] = strings.Replace(rulesetNoB, `"rules":[]`, `"rules":[],"bypass_actors":[]`, 1)
+		}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(t)
+			c.mutate(f.repos[pilote])
+			r := run(t, f, apps(pilote))
+			if r.err != nil || len(r.ecarts) != 0 {
+				t.Fatalf("err %v, écarts %q", r.err, r.ecarts)
+			}
+			if c.note != "" && count(r.notes, c.note) != 1 {
+				t.Fatalf("note %q attendue, obtenu %q", c.note, r.notes)
+			}
+		})
+	}
+}
+
 func TestSansAppAucunAppel(t *testing.T) {
 	f := newFake(t)
 	r := run(t, f, nil)
@@ -159,15 +199,19 @@ func TestGardes(t *testing.T) {
 		{"sans PR obligatoire", func(_ *fakeGH, r *fakeRepo) {
 			r.protection = `{"enforce_admins":{"enabled":true}}`
 		}, "protection sans PR obligatoire"},
-		{"sans revue des code owners", func(_ *fakeGH, r *fakeRepo) {
-			r.protection = strings.Replace(protOK, `"require_code_owner_reviews":true`, `"require_code_owner_reviews":false`, 1)
-		}, "protection sans revue des code owners"},
 		{"approbations non révoquées", func(_ *fakeGH, r *fakeRepo) {
 			r.protection = strings.Replace(protOK, `"dismiss_stale_reviews":true`, `"dismiss_stale_reviews":false`, 1)
 		}, "sans révocation des approbations au push"},
 		{"approbation du dernier push sans révocation", func(_ *fakeGH, r *fakeRepo) {
 			r.protection = strings.Replace(strings.Replace(protOK, `"dismiss_stale_reviews":true`, `"dismiss_stale_reviews":false`, 1), `"require_last_push_approval":false`, `"require_last_push_approval":true`, 1)
 		}, "protection sans révocation des approbations au push"},
+		{"ruleset sans révocation", func(_ *fakeGH, r *fakeRepo) {
+			r.protection = ""
+			r.rules = rulesWith(strings.Replace(prRuleOK, `"dismiss_stale_reviews_on_push":true`, `"dismiss_stale_reviews_on_push":false,"require_last_push_approval":true`, 1))
+		}, "ruleset 42 sans révocation"},
+		{"sans revue des code owners", func(_ *fakeGH, r *fakeRepo) {
+			r.protection = strings.Replace(protOK, `"require_code_owner_reviews":true`, `"require_code_owner_reviews":false`, 1)
+		}, "protection sans revue des code owners"},
 		{"suppression de la branche permise", func(_ *fakeGH, r *fakeRepo) {
 			r.protection = strings.Replace(protOK, `"allow_force_pushes"`, `"allow_deletions":{"enabled":true},"allow_force_pushes"`, 1)
 		}, "protection qui permet de supprimer la branche"},
@@ -178,45 +222,23 @@ func TestGardes(t *testing.T) {
 			r.protection = ""
 			r.rules = "[" + prRuleOK + `,{"type":"non_fast_forward","ruleset_id":42}]`
 		}, "ruleset 42 sans blocage de la suppression de la branche"},
-		{"suppression et force push bloqués par un autre ruleset", func(_ *fakeGH, r *fakeRepo) {
-			r.protection = ""
-			r.rules = "[" + prRuleOK + `,{"type":"deletion","ruleset_id":43},{"type":"non_fast_forward","ruleset_id":43}]`
-			r.rulesets["42"] = strings.Replace(rulesetNoB, `"rules":[]`, `"rules":[],"bypass_actors":[]`, 1)
-		}, "ruleset 42 sans blocage de la suppression de la branche"},
-		{"force push bloqué par un autre ruleset", func(_ *fakeGH, r *fakeRepo) {
-			r.protection = ""
-			r.rules = "[" + prRuleOK + `,{"type":"deletion","ruleset_id":42},{"type":"non_fast_forward","ruleset_id":43}]`
-			r.rulesets["42"] = strings.Replace(rulesetNoB, `"rules":[]`, `"rules":[],"bypass_actors":[]`, 1)
-		}, "ruleset 42 sans blocage du force push"},
 		{"rulesets sans blocage du force push", func(_ *fakeGH, r *fakeRepo) {
 			r.protection = ""
 			r.rules = "[" + prRuleOK + `,{"type":"deletion","ruleset_id":42}]`
 		}, "ruleset 42 sans blocage du force push"},
-		{"non appliquée aux admins", func(_ *fakeGH, r *fakeRepo) {
-			r.protection = strings.Replace(protOK, `"enforce_admins":{"enabled":true}`, `"enforce_admins":{"enabled":false}`, 1)
-		}, "non appliquée aux administrateurs"},
 		{"contournement de PR", func(_ *fakeGH, r *fakeRepo) {
 			r.protection = strings.Replace(protOK, `"required_approving_review_count":0`, `"required_approving_review_count":0,"bypass_pull_request_allowances":{"users":[{"login":"ops1"}],"teams":[],"apps":[]}`, 1)
-		}, "protection contournable par 1 acteur(s)"},
+		}, "PR contournable par 1 acteur(s) hors admins"},
 		{"aucune protection", func(_ *fakeGH, r *fakeRepo) { r.protection = "" }, "main sans protection de branche ni ruleset"},
-		{"ruleset aux contournements illisibles", func(_ *fakeGH, r *fakeRepo) {
-			r.protection = ""
-			r.rules = rulesWith(prRuleOK)
-			r.rulesets["42"] = rulesetNoB
-		}, "ruleset 42 aux contournements illisibles"},
 		{"ruleset contournable", func(_ *fakeGH, r *fakeRepo) {
 			r.protection = ""
 			r.rules = rulesWith(prRuleOK)
-			r.rulesets["42"] = strings.Replace(rulesetNoB, `"rules":[]`, `"rules":[],"bypass_actors":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]`, 1)
-		}, "ruleset 42 contournable par 1 acteur(s)"},
+			r.rulesets["42"] = strings.Replace(rulesetNoB, `"rules":[]`, `"rules":[],"bypass_actors":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"},{"actor_id":7,"actor_type":"Team","bypass_mode":"pull_request"}]`, 1)
+		}, "ruleset 42 contournable par 1 acteur(s) hors admins"},
 		{"ruleset sans code owners", func(_ *fakeGH, r *fakeRepo) {
 			r.protection = ""
 			r.rules = rulesWith(strings.Replace(prRuleOK, `"require_code_owner_review":true`, `"require_code_owner_review":false`, 1))
 		}, "ruleset 42 sans revue des code owners"},
-		{"ruleset sans révocation", func(_ *fakeGH, r *fakeRepo) {
-			r.protection = ""
-			r.rules = rulesWith(strings.Replace(prRuleOK, `"dismiss_stale_reviews_on_push":true`, `"dismiss_stale_reviews_on_push":false,"require_last_push_approval":true`, 1))
-		}, "ruleset 42 sans révocation"},
 		{"ruleset en évaluation", func(_ *fakeGH, r *fakeRepo) {
 			r.protection = ""
 			r.rules = rulesWith(prRuleOK)
