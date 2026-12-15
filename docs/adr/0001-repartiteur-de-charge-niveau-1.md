@@ -271,20 +271,28 @@ Par le répartiteur, avec les deux VM : `/__waf/ip` rend l'IP de l'appelant
 malgré un `X-Forwarded-For` forgé, et les Server Actions de NGC prod sont
 acceptées.
 
-### Reste à faire
+### Fermeture des VM au public, le 14/12/2026
 
-1. Basculer impactco2 à son arrivée.
-2. Réserver l'IP privée de `waf-1` (`172.16.12.5`) dans l'IPAM.
-3. Test de charge du groupe ([`docs/charge/`](../charge/)).
-4. Fermer 80 et 443 au public sur les VM, une fois waf-ops passé par le
-   Private Network (`private_ip` des VM dans l'inventaire), puis remonter les
-   TTL.
+- waf-ops contrôle chaque VM par son IP privée (`private_ip` des VM dans
+  l'inventaire, waf-base#71), et son audit DNS n'admet plus que l'IP du
+  répartiteur.
+- Règles entrantes 80 et 443 retirées du security group `waf-1`, partagé par
+  `waf-1` et `waf-2`. Il n'a plus aucune règle entrante. Il n'est attaché
+  qu'aux instances : il filtre le trafic public, pas le Private Network.
+- Contrôlé ensuite : les IP publiques des VM ne répondent plus en 80, 443 ni
+  22. Par le répartiteur comme par le DNS normal (Cloudflare pour tacct, nginx
+  pour NGC), toutes les apps répondent. La sonde n'a vu aucun échec.
+- IP privée de `waf-1` (`172.16.12.5`) non réservée dans l'IPAM. La seule voie
+  documentée par Scaleway est de détacher la VM du Private Network, puis de la
+  rattacher avec une IP réservée, ce qui la couperait. Une IP attribuée
+  automatiquement reste stable tant que la VM reste attachée, même après un
+  redémarrage.
 
 ## Conséquences
 
-- **Plus de point unique de défaillance** par stage, une fois `waf-1` entrée
-  dans le répartiteur, et une capacité qui s'ajoute VM par VM. D'ici là, les
-  apps basculées reposent sur `waf-2` seule, comme les autres sur `waf-1`.
+- **Plus de point unique de défaillance** pour le stage prod depuis l'entrée de
+  `waf-1` dans le répartiteur le 14/12/2026, et une capacité qui s'ajoute VM
+  par VM.
 - **Coût** : une VM de plus pour la prod et un répartiteur LB-S.
 - **Exploitation** : chaque changement de configuration de VM (Traefik, gabarit,
   agents) se fait sur toutes les VM ; un redémarrage de Traefik ne coupe plus
@@ -367,12 +375,6 @@ par `waf-1` derrière le répartiteur le dira ; d'ici là, l'alerte de waf-ops �
 
 ## Questions ouvertes
 
-- **Entrée de `waf-1` dans le répartiteur** : attendre qu'aucune app ne lui
-  arrive plus en direct, ou accepter les 7 s de coupure du redémarrage de
-  Traefik à une heure creuse.
-- **Contrôles de waf-ops une fois 80 et 443 fermés sur les VM** : le
-  certificat servi et `/__waf/ip` de chaque VM devront passer par le réseau
-  privé.
 - **Remplacement du répartiteur par Scaleway** après une panne : vérifier qu'il
   joint toujours les VM depuis `172.16.12.10`, faute de quoi l'en-tête PROXY
   serait ignoré et tous les visiteurs partageraient sa limite de débit.
