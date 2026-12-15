@@ -93,6 +93,7 @@ apps:
     crs_plugins: []
     ceilings: { events_per_second: 500 }
     resources: { memory: 1G }
+    live: true
   # Prod de QFDMO sur Scaleway Serverless (ADR 0002) : son gateway nginx, appelé avec la clé
   # IAM ORIGIN_TOKEN_QFDMOD. canonical : le WAF redirige les .fr vers le domaine principal,
   # le seul que le gateway sert. Sans edge : quefairedemesdechets.ademe.fr est en DNS seul
