@@ -99,13 +99,14 @@ apps:
     resources: { memory: 1G }
     live: true
   # Prod de QFDMO sur Scaleway Serverless (ADR 0002) : son gateway nginx, appelé avec la clé
-  # IAM ORIGIN_TOKEN_QFDMOD. canonical : le WAF redirige les .fr vers le domaine principal,
-  # le seul que le gateway sert. Sans edge : quefairedemesdechets.ademe.fr est en DNS seul
-  # dans la zone Cloudflare ademe.fr, à laquelle ops n'a pas accès.
+  # IAM ORIGIN_TOKEN_QFDMOD. canonical : le WAF redirige les alias .ademe.fr et les .fr vers
+  # le domaine principal, le seul que le gateway sert. Sans edge : les domaines .ademe.fr sont
+  # en DNS seul, dont trois dans la zone Cloudflare ademe.fr, à laquelle ops n'a pas accès.
   qfdmod:
     repo: incubateur-ademe/quefairedemesobjets
     platform: scaleway-serverless
-    hosts: [quefairedemesdechets.ademe.fr, quefairedemesobjets.fr, quefairedemesdechets.fr, longuevieauxobjets.fr, lvao.fr]
+    hosts: [quefairedemesdechets.ademe.fr, lvao.ademe.fr, quefairedemesobjets.ademe.fr, longuevieauxobjets.ademe.fr, quefairedemesobjets.fr, quefairedemesdechets.fr, longuevieauxobjets.fr, lvao.fr]
     canonical: quefairedemesdechets.ademe.fr
     host_header: upstream
     crs_plugins: []
+    live: true
