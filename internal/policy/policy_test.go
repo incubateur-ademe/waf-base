@@ -32,7 +32,19 @@ func TestOriginesDuRepo(t *testing.T) {
 		{"scaleway-serverless", "https://abc.def.internal", false},
 		{"scaleway-serverless", "https://quefairedemesobjets.osc-fr1.scalingo.io", false},
 		{"coolify", "https://x.example.org", false},
+		{"vm", "https://origine.territoiresentransitions.fr", true},
+		{"vm", "https://origine.preprod.territoiresentransitions.fr", true},
+		// Host public : il résout vers le WAF, qui s'appellerait lui-même.
+		{"vm", "https://app.territoiresentransitions.fr", false},
+		{"vm", "https://origine.app.preprod.territoiresentransitions.fr", false},
+		{"vm", "https://origine-territoiresentransitions.fr", false},
+		{"vm", "https://origine.territoiresentransitions.fr.evil.example", false},
+		{"vm", "https://origine.territoiresentransitions.fr:8443", false},
+		{"vm", "https://origine.territoiresentransitions.fr/chemin", false},
+		{"vm", "http://origine.territoiresentransitions.fr", false},
+		{"vm", "https://78.232.33.4", false},
 		{"vm", "https://10.0.0.1", false},
+		{"koyeb", "https://origine.territoiresentransitions.fr", false},
 		{"inconnue", "https://x.osc-fr1.scalingo.io", false},
 	}
 	for _, c := range cases {

@@ -9,4 +9,10 @@ koyeb:
 scaleway-serverless:
   - '^https://[a-z0-9][a-z0-9-]{0,62}\.functions\.fnc\.fr-par\.scw\.cloud$'
 coolify: []
-vm: []
+# Traefik d'une VM de startup gérée par Coolify, joint par son IP publique sous un nom
+# d'origine propre à la VM, dont ce Traefik émet le certificat. Le Host du visiteur choisit
+# l'app (host_header: visitor). Un nom par VM, listé ici un par un : jamais un host public,
+# qui résoudrait vers le WAF. Pas encore de verrou : l'origine reste joignable en direct.
+vm:
+  # Territoires en Transitions : tet-prod-apps et tet-nonprod-apps.
+  - '^https://origine(\.preprod)?\.territoiresentransitions\.fr$'

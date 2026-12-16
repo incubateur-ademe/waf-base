@@ -110,3 +110,21 @@ apps:
     host_header: upstream
     crs_plugins: []
     live: true
+  # Préprod de Territoires en Transitions : le Traefik de tet-nonprod-apps, VM Coolify de
+  # la startup, joint sous son nom d'origine (UPSTREAM_TET_PREPROD). host_header: visitor :
+  # ce Traefik sert plusieurs apps et route d'après le Host. Sans verrou pour l'instant.
+  tet-preprod:
+    repo: incubateur-ademe/territoires-en-transitions
+    platform: vm
+    hosts: [preprod.territoiresentransitions.fr, app.preprod.territoiresentransitions.fr]
+    host_header: visitor
+    crs_plugins: []
+  # Prod de Territoires en Transitions, comme la préprod : le Traefik de tet-prod-apps
+  # (UPSTREAM_TET). Pas de canonical : les hosts sont des apps distinctes, et ce Traefik
+  # redirige lui-même l'apex vers www.
+  tet:
+    repo: incubateur-ademe/territoires-en-transitions
+    platform: vm
+    hosts: [www.territoiresentransitions.fr, territoiresentransitions.fr, app.territoiresentransitions.fr, rencontres.territoiresentransitions.fr]
+    host_header: visitor
+    crs_plugins: []
