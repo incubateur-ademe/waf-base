@@ -2,6 +2,13 @@
 
 Ce qui change à l'exécution du WAF dans l'image `ghcr.io/incubateur-ademe/waf-base`, release par release. Tri et numérotation : section [Versions](README.md#versions) du README.
 
+## [2.5.0](https://github.com/incubateur-ademe/waf-base/compare/v2.4.0...v2.5.0) (2026-12-16)
+
+
+### Nouveautés
+
+* **origines:** plateforme vm, et entrées de Territoires en Transitions ([#81](https://github.com/incubateur-ademe/waf-base/issues/81)) ([f223a35](https://github.com/incubateur-ademe/waf-base/commit/f223a3562183267e6138bd53f0e07bfed1207b94))
+
 ## [2.4.0](https://github.com/incubateur-ademe/waf-base/compare/v2.3.0...v2.4.0) (2026-12-14)
 
 
