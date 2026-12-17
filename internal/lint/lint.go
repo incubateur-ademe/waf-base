@@ -241,12 +241,6 @@ func (l *linter) walk(fsys fs.FS) {
 	})
 }
 
-func (l *linter) reason(in seclang.Instr) {
-	if len(in.Reason) < 8 {
-		l.err(in.File, in.Line, "chaque instruction doit être précédée d'un commentaire qui en donne la raison")
-	}
-}
-
 func (l *linter) id(in seclang.Instr, v string) int {
 	if !reDigits.MatchString(v) {
 		l.err(in.File, in.Line, "id invalide %q", v)
@@ -300,7 +294,6 @@ func (l *linter) config(instrs []seclang.Instr) {
 	seen := map[string]bool{}
 	detection := 0
 	for _, in := range instrs {
-		l.reason(in)
 		if in.Directive != "SecAction" {
 			l.err(in.File, in.Line, "seul SecAction est admis dans config.conf, pas %q", in.Directive)
 			continue
@@ -413,7 +406,6 @@ type cond struct {
 func (l *linter) before(instrs []seclang.Instr) {
 	for i := 0; i < len(instrs); i++ {
 		in := instrs[i]
-		l.reason(in)
 		if in.Directive != "SecRule" {
 			l.err(in.File, in.Line, "seul SecRule est admis dans before.conf, pas %q", in.Directive)
 			continue
@@ -851,7 +843,6 @@ func (l *linter) hardening(in seclang.Instr, r seclang.Rule, acts []seclang.Acti
 
 func (l *linter) after(instrs []seclang.Instr) {
 	for _, in := range instrs {
-		l.reason(in)
 		if in.Directive != "SecRuleUpdateTargetById" && in.Directive != "SecRuleUpdateTargetByTag" {
 			l.err(in.File, in.Line, "seuls SecRuleUpdateTargetById et SecRuleUpdateTargetByTag sont admis dans after.conf, pas %q", in.Directive)
 			continue

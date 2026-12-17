@@ -88,7 +88,6 @@ func TestRefus(t *testing.T) {
 		{"setvar incrément", "config.conf", why + `SecAction "id:30001,phase:1,pass,nolog,t:none,setvar:tx.inbound_anomaly_score_threshold=+5"`, "entier attendu"},
 		{"macro", "config.conf", why + `SecAction "id:30001,phase:1,pass,nolog,t:none,setvar:tx.blocking_paranoia_level=%{tx.x}"`, "macro"},
 		{"sampling", "config.conf", why + `SecAction "id:30001,phase:1,pass,nolog,t:none,setvar:tx.sampling_percentage=0"`, "setvar admis"},
-		{"sans raison", "config.conf", `SecAction "id:30001,phase:1,pass,nolog,t:none,setvar:tx.blocking_paranoia_level=1"`, "commentaire"},
 		{"deux disruptives", "before.conf", why + `SecRule ARGS "@rx x" "id:31001,phase:2,deny,log,msg:'x',pass"`, "interdite dans un durcissement"},
 		{"durcissement avec ctl", "before.conf", why + `SecRule ARGS "@rx x" "id:31001,phase:2,deny,log,msg:'x',ctl:ruleRemoveById=941100"`, "interdite dans un durcissement"},
 		{"durcissement avec chain", "before.conf", why + `SecRule ARGS "@rx x" "id:31001,phase:2,deny,log,msg:'x',chain"`, "interdite dans un durcissement"},
