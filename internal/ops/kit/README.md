@@ -10,7 +10,7 @@ Ce dossier décrit le WAF Caddy + Coraza qui protège l'app. Il est construit pa
 | `coraza/before.conf` | exclusions conditionnées par un chemin, règles de durcissement |
 | `coraza/after.conf` | exclusions de cibles, chargées après la CRS |
 
-Les règles s'écrivent en SecLang, la syntaxe de la doc CRS sur les exclusions, limitée à des formes en liste blanche. Chaque instruction est précédée d'un commentaire qui en donne la raison. Les formes admises et leurs bornes sont dans le design du WAF (section 6) et dans `policy/formes.yaml` de `incubateur-ademe/waf-base`.
+Les règles s'écrivent en SecLang, la syntaxe de la doc CRS sur les exclusions, limitée à des formes en liste blanche. Un commentaire placé avant les instructions en donne la raison. Les formes admises et leurs bornes sont dans le design du WAF (section 6) et dans `policy/formes.yaml` de `incubateur-ademe/waf-base`.
 
 Toute modification de ce dossier passe par une PR relue par l'équipe `secops`.
 
