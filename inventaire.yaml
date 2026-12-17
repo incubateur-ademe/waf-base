@@ -129,3 +129,4 @@ apps:
     hosts: [www.territoiresentransitions.fr, territoiresentransitions.fr, app.territoiresentransitions.fr, rencontres.territoiresentransitions.fr]
     host_header: visitor
     crs_plugins: []
+    live: true
