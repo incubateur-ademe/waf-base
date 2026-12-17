@@ -119,6 +119,7 @@ apps:
     hosts: [preprod.territoiresentransitions.fr, app.preprod.territoiresentransitions.fr]
     host_header: visitor
     crs_plugins: []
+    live: true
   # Prod de Territoires en Transitions, comme la préprod : le Traefik de tet-prod-apps
   # (UPSTREAM_TET). Pas de canonical : les hosts sont des apps distinctes, et ce Traefik
   # redirige lui-même l'apex vers www.
