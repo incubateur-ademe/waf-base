@@ -198,7 +198,15 @@ func Main(ctx context.Context, args []string, getenv func(string) string, stdout
 		l.Printf("%s : configuration : %s", nom, cfg.Opt.Erreurs[nom])
 	}
 	if cfg.Opt.StatutAddr != "" {
-		go ServirStatut(ctx, cfg.Opt.StatutAddr, HandlerConsole(cfg.State, SourceConfig(cfg)), l.Printf)
+		ecr, err := NouvellesEcritures(cfg, getenv, stdout)
+		switch {
+		case err != nil:
+			l.Printf("console : écritures non servies : %v", err)
+		case ecr != nil:
+			cfg.Ecritures = true
+			l.Printf("console : boutons Provision et Déployer servis")
+		}
+		go ServirStatut(ctx, cfg.Opt.StatutAddr, HandlerConsole(cfg.State, SourceConfig(cfg), ecr), l.Printf)
 	}
 	o := &Runner{Cfg: cfg, Deps: d, Pulse: HTTPPulse{URL: cfg.PulseURL}, Logf: l.Printf, Taches: ts}
 	o.Boucle(ctx, Interval)

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -38,6 +39,7 @@ var routes = []route{
 	{http.MethodPost, regexp.MustCompile(`^/api/v1/applications/private-github-app$`)},
 	{http.MethodPatch, regexp.MustCompile(`^/api/v1/applications/` + seg + `$`)},
 	{http.MethodPatch, regexp.MustCompile(`^/api/v1/applications/` + seg + `/envs/bulk$`)},
+	{http.MethodPost, regexp.MustCompile(`^/api/v1/deploy$`)},
 }
 
 // Allowed dit si le client accepte d'appeler cette route.
@@ -115,6 +117,7 @@ func (c *Client) redact(s string) string {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
+	path, query, _ := strings.Cut(path, "?")
 	if !Allowed(method, path) {
 		return fmt.Errorf("Coolify %s %s : route hors de la liste du client", method, path)
 	}
@@ -128,6 +131,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	}
 	u := *c.base
 	u.Path = path
+	u.RawQuery = query
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return err
@@ -325,4 +329,22 @@ func (c *Client) CreateTeamEnv(ctx context.Context, e SharedEnvWrite) error {
 func (c *Client) ListServerEnvs(ctx context.Context, uuid string) ([]SharedEnv, error) {
 	var out []SharedEnv
 	return out, c.do(ctx, http.MethodGet, "/api/v1/servers/"+uuid+"/envs", nil, &out)
+}
+
+// Deploy lance le déploiement d'une app. Coolify 4.7.5 n'accepte /deploy qu'en
+// POST. Rend l'identifiant du déploiement mis en file.
+func (c *Client) Deploy(ctx context.Context, uuid string, force bool) (string, error) {
+	var out struct {
+		Deployments []struct {
+			DeploymentUUID string `json:"deployment_uuid"`
+		} `json:"deployments"`
+	}
+	q := url.Values{"uuid": {uuid}, "force": {strconv.FormatBool(force)}}
+	if err := c.do(ctx, http.MethodPost, "/api/v1/deploy?"+q.Encode(), nil, &out); err != nil {
+		return "", err
+	}
+	if len(out.Deployments) == 0 || out.Deployments[0].DeploymentUUID == "" {
+		return "", fmt.Errorf("Coolify POST /api/v1/deploy : aucun déploiement en file")
+	}
+	return out.Deployments[0].DeploymentUUID, nil
 }

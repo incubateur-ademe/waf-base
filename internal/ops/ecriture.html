@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>WAF : {{.Titre}} {{.Ressource}}</title>
+<style>
+body{font:14px/1.45 system-ui,sans-serif;margin:0 auto;max-width:1100px;padding:1rem;color:#1e1e1e;background:#fff}
+h1{font-size:1.4rem}h2{font-size:1.15rem;margin-top:2rem;border-bottom:1px solid #ccc}
+table{border-collapse:collapse;margin:.3rem 0;width:100%}th,td{border:1px solid #ddd;padding:.25rem .5rem;text-align:left;vertical-align:top}th{background:#f4f4f4;width:12rem}
+code,pre,input{font:12px ui-monospace,monospace}pre{background:#f6f6f6;padding:.5rem;overflow-x:auto;white-space:pre-wrap}
+.ko{color:#b00020}.ok{color:#1d7a35}.muet{color:#666}
+</style>
+</head>
+<body>
+<p><a href="./{{if .App}}#app-{{.App}}{{end}}">Retour au statut</a></p>
+<h1>{{.Titre}}{{if .Ressource}} <code>{{.Ressource}}</code>{{end}}</h1>
+<table>
+<tr><th>Opérateur</th><td><code>{{.Operateur}}</code></td></tr>
+<tr><th>App</th><td><code>{{.App}}</code></td></tr>
+<tr><th>VM</th><td><code>{{.VM}}</code></td></tr>
+{{if eq .Action "deployer"}}<tr><th>Build forcé</th><td>{{if .Force}}oui{{else}}non{{end}}</td></tr>{{end}}
+</table>
+{{with .Erreur}}<p class="ko">{{.}}</p>{{end}}
+{{if .Resultat}}
+<h2>Résultat</h2>
+<pre>{{.Resultat}}</pre>
+<p class="muet">Ligne d'audit écrite. Entrée datée à poser dans le CHANGELOG du sous-projet de la VM, <code>scaleway/waf-{{.VM}}/CHANGELOG.md</code>.</p>
+{{else}}
+{{with .Plan}}<h2>Plan</h2>
+<pre>{{.}}</pre>{{end}}
+{{if .Confirmable}}
+<form method="post" action="{{.Action}}">
+<input type="hidden" name="app" value="{{.App}}">
+<input type="hidden" name="vm" value="{{.VM}}">
+{{if eq .Action "deployer"}}<input type="hidden" name="force" value="{{if .Force}}oui{{else}}non{{end}}">{{end}}
+<p><label for="confirmation">Pour confirmer, saisir le nom de l'app <code>{{.App}}</code></label><br>
+<input type="text" id="confirmation" name="confirmation" autocomplete="off" required></p>
+<p><button type="submit">{{.Titre}}</button></p>
+</form>
+{{if eq .Action "deployer"}}<p class="muet">{{if .Force}}<a href="deployer?app={{.App}}&amp;vm={{.VM}}">Sans build forcé</a>{{else}}<a href="deployer?app={{.App}}&amp;vm={{.VM}}&amp;force=oui">Avec build forcé</a>{{end}}</p>{{end}}
+{{else if and (eq .Action "provision") (not .Erreur)}}<p class="ok">Aucun changement prévu : rien à écrire.</p>
+{{end}}
+{{end}}
+</body>
+</html>

@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -119,6 +120,7 @@ type VueApp struct {
 
 type VueVM struct {
 	Nom, IP, Servi, Ressource, Logs, Refus, Graphs string
+	Provision, Deployer                            string
 	Trafic                                         *Chiffres
 }
 
@@ -216,6 +218,10 @@ func Statut(ctx context.Context, cfg Config, d Deps, e Etat) (Page, error) {
 				vv := vueVM(a, vm)
 				if c, ok := trafic[vv.Ressource]; ok {
 					vv.Trafic = &c
+				}
+				if cfg.Ecritures {
+					q := url.Values{"app": {a.Name}, "vm": {vm.Name}}.Encode()
+					vv.Provision, vv.Deployer = "provision?"+q, "deployer?"+q
 				}
 				v.VMs = append(v.VMs, vv)
 			}

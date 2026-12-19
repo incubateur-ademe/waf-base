@@ -232,7 +232,13 @@ func inserer(raw []byte, platforms map[string]bool, nom string, e entreeAjout) (
 type SourceAjout func(ctx context.Context) ([]byte, map[string]bool, error)
 
 // SourceConfig lit l'inventaire comme la boucle, avec repli sur son cache.
-func SourceConfig(cfg Config) SourceAjout {
+func SourceConfig(cfg Config) SourceAjout { return source(cfg, true) }
+
+// SourceStricte lit l'inventaire sans repli : une écriture ne part pas d'un
+// cache périmé.
+func SourceStricte(cfg Config) SourceAjout { return source(cfg, false) }
+
+func source(cfg Config, cache bool) SourceAjout {
 	return func(ctx context.Context) ([]byte, map[string]bool, error) {
 		pol, err := policy.Load(filepath.Join(cfg.Etc, "policy"))
 		if err != nil {
@@ -243,6 +249,9 @@ func SourceConfig(cfg Config) SourceAjout {
 			platforms[k] = true
 		}
 		b, err := inventory.Read(ctx, cfg.Inventaire)
+		if err != nil && !cache {
+			return nil, nil, fmt.Errorf("inventaire illisible : %v", err)
+		}
 		if err != nil {
 			if b, err = os.ReadFile(filepath.Join(cfg.State, inventoryCache)); err != nil {
 				return nil, nil, errors.New("inventaire illisible et sans cache")

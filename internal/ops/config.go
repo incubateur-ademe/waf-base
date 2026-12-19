@@ -45,6 +45,9 @@ type Config struct {
 	State        string
 	Provision    *Provision
 	Opt          Optionnelles
+	// Ecritures : la console sert Provision et Déployer, la page de statut
+	// en donne les liens.
+	Ecritures bool
 }
 
 // StageList rend les stages traités, triés, pour les messages.
