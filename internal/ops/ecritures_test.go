@@ -10,6 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +105,21 @@ func remplacerPlan(t *testing.T, compute func(context.Context, provision.API, pr
 	}
 }
 
+var reEmpreinte = regexp.MustCompile(`name="empreinte" value="([0-9a-f]{64})"`)
+
+func empreinte(t *testing.T, body string) string {
+	t.Helper()
+	m := reEmpreinte.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("pas d'empreinte dans la page : %s", body)
+	}
+	return m[1]
+}
+
+func planCreation(context.Context, provision.API, provision.Config, []inventory.App) (*provision.Plan, error) {
+	return &provision.Plan{Apps: []provision.AppPlan{{Name: "waf-tacct-1", Create: true, Fields: []provision.Change{{Key: "name", New: "waf-tacct-1"}}}}}, nil
+}
+
 func TestEcrituresAbsentes(t *testing.T) {
 	h := servir(nil)
 	for _, c := range []string{"/provision?app=tacct&vm=1", "/deployer?app=tacct&vm=1"} {
@@ -189,12 +207,13 @@ func TestProvisionPlanPuisApply(t *testing.T) {
 		t.Fatalf("config du plan : %+v", cfgPlan)
 	}
 
-	w = poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "confirmation": {"tac"}}, true)
+	emp := empreinte(t, b)
+	w = poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "empreinte": {emp}, "confirmation": {"tac"}}, true)
 	if w.Code != http.StatusBadRequest || apply || audit.Len() > 0 {
 		t.Fatalf("confirmation fausse : %d, apply %v", w.Code, apply)
 	}
 
-	w = poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "confirmation": {"tacct"}}, true)
+	w = poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "empreinte": {emp}, "confirmation": {"tacct"}}, true)
 	if w.Code != http.StatusOK || !apply || apiRun != provision.API(ecr) {
 		t.Fatalf("apply : %d, apply %v, api %T", w.Code, apply, apiRun)
 	}
@@ -224,13 +243,15 @@ func TestProvisionSansChangement(t *testing.T) {
 func TestProvisionEnCours(t *testing.T) {
 	e, _, _, audit := ecrituresTest(t)
 	appele := false
-	remplacerPlan(t, nil, func(context.Context, provision.API, provision.Config, []inventory.App, bool, io.Writer) error {
+	remplacerPlan(t, planCreation, func(context.Context, provision.API, provision.Config, []inventory.App, bool, io.Writer) error {
 		appele = true
 		return nil
 	})
+	h := servir(e)
+	emp := empreinte(t, lire(h, "/provision?app=tacct&vm=1").Body.String())
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	w := poster(servir(e), "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "confirmation": {"tacct"}}, true)
+	w := poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "empreinte": {emp}, "confirmation": {"tacct"}}, true)
 	if w.Code != http.StatusConflict || appele || audit.Len() > 0 {
 		t.Fatalf("écriture concurrente : %d, appelé %v", w.Code, appele)
 	}
@@ -295,5 +316,40 @@ func TestNouvellesEcritures(t *testing.T) {
 	}
 	if v := e.Identite.(*identite.Verificateur); v.URL != defautOAuth2URL || v.Cookie != defautCookie {
 		t.Fatalf("identité : %+v", v)
+	}
+}
+
+func TestProvisionPlanChange(t *testing.T) {
+	e, _, _, audit := ecrituresTest(t)
+	appele := false
+	remplacerPlan(t, planCreation, func(context.Context, provision.API, provision.Config, []inventory.App, bool, io.Writer) error {
+		appele = true
+		return nil
+	})
+	h := servir(e)
+	emp := empreinte(t, lire(h, "/provision?app=tacct&vm=1").Body.String())
+	computePlan = func(context.Context, provision.API, provision.Config, []inventory.App) (*provision.Plan, error) {
+		return &provision.Plan{Apps: []provision.AppPlan{{Name: "waf-tacct-1", UUID: "u", Fields: []provision.Change{{Key: "domains", Old: "a", New: "b"}}}}}, nil
+	}
+	w := poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "empreinte": {emp}, "confirmation": {"tacct"}}, true)
+	if w.Code != http.StatusConflict || appele || audit.Len() > 0 {
+		t.Fatalf("plan changé appliqué : %d, appelé %v", w.Code, appele)
+	}
+	if nouvelle := empreinte(t, w.Body.String()); nouvelle == emp || !strings.Contains(w.Body.String(), "domains : a -&gt; b") {
+		t.Fatalf("nouveau plan non affiché : %s", w.Body.String())
+	}
+}
+
+func TestSourceStricte(t *testing.T) {
+	state := t.TempDir()
+	if err := os.WriteFile(filepath.Join(state, inventoryCache), []byte(testInventory), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{State: state, Etc: "../..", Inventaire: filepath.Join(t.TempDir(), "absent.yaml")}
+	if _, _, err := SourceStricte(cfg)(context.Background()); err == nil {
+		t.Fatal("écriture sur l'inventaire en cache")
+	}
+	if _, _, err := SourceConfig(cfg)(context.Background()); err != nil {
+		t.Fatalf("lecture sans le repli du cache : %v", err)
 	}
 }

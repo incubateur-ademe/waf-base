@@ -3,7 +3,9 @@ package ops
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -102,7 +104,7 @@ func NouvellesEcritures(cfg Config, getenv func(string) string, audit io.Writer)
 		ck = defautCookie
 	}
 	return &Ecritures{
-		Cfg: cfg, Source: SourceConfig(cfg), Lecture: lec, Ecriture: ecr,
+		Cfg: cfg, Source: SourceStricte(cfg), Lecture: lec, Ecriture: ecr,
 		Identite: &identite.Verificateur{
 			URL: u, Cookie: ck, Duree: time.Minute, Maintenant: time.Now,
 			HTTP: &http.Client{
@@ -119,7 +121,7 @@ func NouvellesEcritures(cfg Config, getenv func(string) string, audit io.Writer)
 type vueEcriture struct {
 	Action, Titre, Operateur, App, VM, Ressource string
 	Force                                        bool
-	Plan, Erreur, Resultat                       string
+	Plan, Erreur, Resultat, Empreinte            string
 	Confirmable                                  bool
 }
 
@@ -245,17 +247,29 @@ func (e *Ecritures) provision(w http.ResponseWriter, r *http.Request, op string)
 		return
 	}
 	apps := []inventory.App{app}
+	p, err := computePlan(r.Context(), lectureSeule{e.Lecture}, cfg, apps)
+	if err != nil {
+		v.Erreur = "plan impossible : " + err.Error()
+		e.rendre(w, http.StatusBadGateway, v)
+		return
+	}
+	var pb bytes.Buffer
+	provision.Print(&pb, p)
+	v.Plan = strings.TrimSpace(pb.String())
+	somme := sha256.Sum256([]byte(v.Plan))
+	v.Empreinte = hex.EncodeToString(somme[:])
+	v.Confirmable = p.Changes() > 0
 	if r.Method == http.MethodGet {
-		p, err := computePlan(r.Context(), lectureSeule{e.Lecture}, cfg, apps)
-		if err != nil {
-			v.Erreur = "plan impossible : " + err.Error()
-			e.rendre(w, http.StatusBadGateway, v)
-			return
-		}
-		var b bytes.Buffer
-		provision.Print(&b, p)
-		v.Plan = strings.TrimSpace(b.String())
-		v.Confirmable = p.Changes() > 0
+		e.rendre(w, http.StatusOK, v)
+		return
+	}
+	if r.PostForm.Get("empreinte") != v.Empreinte {
+		v.Erreur = "le plan a changé depuis son affichage : rien n'est écrit, relire le plan ci-dessous et confirmer de nouveau"
+		e.rendre(w, http.StatusConflict, v)
+		return
+	}
+	if !v.Confirmable {
+		v.Erreur = "aucun changement prévu : rien n'est écrit"
 		e.rendre(w, http.StatusOK, v)
 		return
 	}
