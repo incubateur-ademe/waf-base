@@ -25,6 +25,7 @@ func TestRoutes(t *testing.T) {
 		{"PATCH", "/api/v1/applications/abc123"},
 		{"PATCH", "/api/v1/applications/abc123/envs/bulk"},
 		{"POST", "/api/v1/team/envs"},
+		{"POST", "/api/v1/deploy"},
 	}
 	for _, r := range ok {
 		if !Allowed(r.m, r.p) {
@@ -34,7 +35,6 @@ func TestRoutes(t *testing.T) {
 	ko := []struct{ m, p string }{
 		{"DELETE", "/api/v1/applications/abc123"},
 		{"DELETE", "/api/v1/applications/abc123/envs/env42"},
-		{"POST", "/api/v1/deploy"},
 		{"GET", "/api/v1/deploy"},
 		{"POST", "/api/v1/applications/abc123/start"},
 		{"PATCH", "/api/v1/team/envs/12"},
@@ -207,5 +207,25 @@ func TestCreateTeamEnvSansCorpsDErreur(t *testing.T) {
 	}
 	if got["key"] != "EDGE_SECRET_X" || got["value"] != secret || got["comment"] != "c" || len(got) != 3 {
 		t.Fatalf("corps envoyé : %v", got)
+	}
+}
+
+func TestDeploy(t *testing.T) {
+	var method, path, query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path, query = r.Method, r.URL.Path, r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"deployments":[{"message":"queued","resource_uuid":"abc","deployment_uuid":"dep1"}]}`))
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "jeton")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := c.Deploy(context.Background(), "abc", true)
+	if err != nil || id != "dep1" {
+		t.Fatalf("Deploy = %q, %v", id, err)
+	}
+	if method != "POST" || path != "/api/v1/deploy" || query != "force=true&uuid=abc" {
+		t.Fatalf("requête %s %s?%s", method, path, query)
 	}
 }

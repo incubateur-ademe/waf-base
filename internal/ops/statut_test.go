@@ -159,3 +159,24 @@ func TestStatutEcritParLaBoucle(t *testing.T) {
 		t.Fatal("page sans l'écart de l'audit")
 	}
 }
+
+func TestStatutLiensEcritures(t *testing.T) {
+	cfg := testCfg(t)
+	d, _ := pilotDeps(t)
+	d.Coolify = fakeTeam{err: context.DeadlineExceeded}
+	for _, actif := range []bool{false, true} {
+		cfg.Ecritures = actif
+		p, err := Statut(context.Background(), cfg, d, Etat{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b bytes.Buffer
+		if err := RenderStatut(&b, p); err != nil {
+			t.Fatal(err)
+		}
+		lien := strings.Contains(b.String(), `href="provision?app=waf-pilote&amp;vm=preprod"`) && strings.Contains(b.String(), `href="deployer?app=waf-pilote&amp;vm=preprod"`)
+		if lien != actif {
+			t.Fatalf("écritures %v : liens %v", actif, lien)
+		}
+	}
+}

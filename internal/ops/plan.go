@@ -123,11 +123,6 @@ func parseProvision(raw string) (*Provision, error) {
 // Les notes de provision peuvent citer une valeur littérale : seul leur
 // nombre sort. incertains compte les plans impossibles faute de réponse.
 func ControlePlan(ctx context.Context, api provision.API, p Provision, coolifyURL, token string, inv inventory.Inventory, stages map[string]bool) (ecarts, notes []string, incertains int) {
-	names := make([]string, 0, len(inv.VMs))
-	for _, v := range inv.VMs {
-		names = append(names, v.Name)
-	}
-	sort.Strings(names)
 	for _, vm := range inv.VMs {
 		if !stages[vm.Stage] {
 			continue
@@ -137,28 +132,7 @@ func ControlePlan(ctx context.Context, api provision.API, p Provision, coolifyUR
 			ecarts = append(ecarts, fmt.Sprintf("provision : VM %s absente de WAF_OPS_PROVISION", vm.Name))
 			continue
 		}
-		cfg := provision.Config{
-			URL: coolifyURL, Token: token, ProjectUUID: p.Project, Environment: p.Environment,
-			ServerUUID: pv.Server, DestinationUUID: pv.Destination, GithubAppUUID: p.GithubApp,
-			VM: vm.Name, BaseRef: pv.BaseRef,
-			// Tout l'inventaire, tous stages : sans lui, la règle Cloudflare d'une
-			// app d'un autre stage dans une zone partagée sortirait « à retirer ».
-			Inventory: inv.Apps,
-		}
-		if cfg.Environment == "" {
-			cfg.Environment = "production"
-		}
-		if cfg.BaseRef == "" {
-			cfg.BaseRef = p.BaseRef
-		}
-		if cfg.BaseRef == "" {
-			cfg.BaseRef = provision.DefaultBaseRef
-		}
-		for _, n := range names {
-			if n != vm.Name {
-				cfg.OtherVMs = append(cfg.OtherVMs, n)
-			}
-		}
+		cfg := configVM(p, pv, vm.Name, coolifyURL, token, inv)
 		var apps []inventory.App
 		for _, a := range inv.Apps {
 			if a.Stage == vm.Stage {
@@ -209,6 +183,37 @@ func ControlePlan(ctx context.Context, api provision.API, p Provision, coolifyUR
 		}
 	}
 	return ecarts, notes, incertains
+}
+
+// configVM : la config de wafgen provision pour une VM, comme si
+// WAF_OPS_VM la désignait.
+func configVM(p Provision, pv ProvisionVM, vm, coolifyURL, token string, inv inventory.Inventory) provision.Config {
+	cfg := provision.Config{
+		URL: coolifyURL, Token: token, ProjectUUID: p.Project, Environment: p.Environment,
+		ServerUUID: pv.Server, DestinationUUID: pv.Destination, GithubAppUUID: p.GithubApp,
+		VM: vm, BaseRef: pv.BaseRef,
+		// Tout l'inventaire, tous stages : sans lui, la règle Cloudflare d'une
+		// app d'un autre stage dans une zone partagée sortirait « à retirer ».
+		Inventory: inv.Apps,
+	}
+	if cfg.Environment == "" {
+		cfg.Environment = "production"
+	}
+	if cfg.BaseRef == "" {
+		cfg.BaseRef = p.BaseRef
+	}
+	if cfg.BaseRef == "" {
+		cfg.BaseRef = provision.DefaultBaseRef
+	}
+	names := make([]string, 0, len(inv.VMs))
+	for _, v := range inv.VMs {
+		if v.Name != vm {
+			names = append(names, v.Name)
+		}
+	}
+	sort.Strings(names)
+	cfg.OtherVMs = names
+	return cfg
 }
 
 // compteNotes : notes bloquantes, puis nombre total.

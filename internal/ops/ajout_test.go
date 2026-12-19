@@ -111,7 +111,7 @@ func TestKitPasseLeLint(t *testing.T) {
 
 func TestHandlerAjout(t *testing.T) {
 	raw, platforms := sourceTest(t)
-	h := HandlerConsole(t.TempDir(), func(context.Context) ([]byte, map[string]bool, error) { return raw, platforms, nil })
+	h := HandlerConsole(t.TempDir(), func(context.Context) ([]byte, map[string]bool, error) { return raw, platforms, nil }, nil)
 	q := url.Values{"nom": {"<script>x"}, "repo": {"a/b"}, "plateforme": {"scalingo"}, "stage": {"prod"}, "hosts": {"x.ademe.fr"}}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ajout?"+q.Encode(), nil))
