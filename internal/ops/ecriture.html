@@ -34,7 +34,6 @@ code,pre,input{font:12px ui-monospace,monospace}pre{background:#f6f6f6;padding:.
 <form method="post" action="{{.Action}}">
 <input type="hidden" name="app" value="{{.App}}">
 <input type="hidden" name="vm" value="{{.VM}}">
-{{if .Empreinte}}<input type="hidden" name="empreinte" value="{{.Empreinte}}">{{end}}
 {{if eq .Action "deployer"}}<input type="hidden" name="force" value="{{if .Force}}oui{{else}}non{{end}}">{{end}}
 <p><label for="confirmation">Pour confirmer, saisir le nom de l'app <code>{{.App}}</code></label><br>
 <input type="text" id="confirmation" name="confirmation" autocomplete="off" required></p>

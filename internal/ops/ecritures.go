@@ -3,9 +3,7 @@ package ops
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +32,8 @@ const (
 	// Une écriture dépasse le délai d'un navigateur qui abandonne : elle va au
 	// bout même si la requête est coupée, dans cette limite.
 	dureeEcriture = 3 * time.Minute
+	// Un plan affiché il y a plus longtemps se relit avant d'être confirmé.
+	dureePlan = 15 * time.Minute
 )
 
 var runProvision = provision.Run
@@ -72,6 +72,42 @@ type Ecritures struct {
 	Maintenant func() time.Time
 
 	mu sync.Mutex
+	// vus : dernier plan affiché par opérateur, app et VM. Le POST n'applique
+	// que ce plan-là ; il reste côté serveur, la page n'en porte aucun dérivé.
+	vusMu sync.Mutex
+	vus   map[string]planVu
+}
+
+type planVu struct {
+	texte string
+	a     time.Time
+}
+
+func cleVu(op, app, vm string) string { return op + "\x00" + app + "\x00" + vm }
+
+func (e *Ecritures) retenir(cle, plan string) {
+	e.vusMu.Lock()
+	defer e.vusMu.Unlock()
+	now := e.Maintenant()
+	if e.vus == nil {
+		e.vus = map[string]planVu{}
+	}
+	for k, v := range e.vus {
+		if now.Sub(v.a) > dureePlan {
+			delete(e.vus, k)
+		}
+	}
+	e.vus[cle] = planVu{plan, now}
+}
+
+// dejaVu dit si plan est celui affiché à cet opérateur depuis moins de
+// dureePlan, et l'oublie : une confirmation ne sert qu'une fois.
+func (e *Ecritures) dejaVu(cle, plan string) bool {
+	e.vusMu.Lock()
+	defer e.vusMu.Unlock()
+	v, ok := e.vus[cle]
+	delete(e.vus, cle)
+	return ok && v.texte == plan && e.Maintenant().Sub(v.a) <= dureePlan
 }
 
 // NouvellesEcritures : nil sans COOLIFY_TOKEN_ECRITURE ni WAF_OPS_PROVISION,
@@ -121,7 +157,7 @@ func NouvellesEcritures(cfg Config, getenv func(string) string, audit io.Writer)
 type vueEcriture struct {
 	Action, Titre, Operateur, App, VM, Ressource string
 	Force                                        bool
-	Plan, Erreur, Resultat, Empreinte            string
+	Plan, Erreur, Resultat                       string
 	Confirmable                                  bool
 }
 
@@ -256,15 +292,16 @@ func (e *Ecritures) provision(w http.ResponseWriter, r *http.Request, op string)
 	var pb bytes.Buffer
 	provision.Print(&pb, p)
 	v.Plan = strings.TrimSpace(pb.String())
-	somme := sha256.Sum256([]byte(v.Plan))
-	v.Empreinte = hex.EncodeToString(somme[:])
 	v.Confirmable = p.Changes() > 0
+	cle := cleVu(op, app.Name, v.VM)
 	if r.Method == http.MethodGet {
+		e.retenir(cle, v.Plan)
 		e.rendre(w, http.StatusOK, v)
 		return
 	}
-	if r.PostForm.Get("empreinte") != v.Empreinte {
-		v.Erreur = "le plan a changé depuis son affichage : rien n'est écrit, relire le plan ci-dessous et confirmer de nouveau"
+	if !e.dejaVu(cle, v.Plan) {
+		e.retenir(cle, v.Plan)
+		v.Erreur = "le plan a changé depuis son affichage, ou n'a pas été affiché depuis 15 minutes : rien n'est écrit, relire le plan ci-dessous et confirmer de nouveau"
 		e.rendre(w, http.StatusConflict, v)
 		return
 	}

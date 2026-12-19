@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -103,17 +102,6 @@ func remplacerPlan(t *testing.T, compute func(context.Context, provision.API, pr
 	if run != nil {
 		runProvision = run
 	}
-}
-
-var reEmpreinte = regexp.MustCompile(`name="empreinte" value="([0-9a-f]{64})"`)
-
-func empreinte(t *testing.T, body string) string {
-	t.Helper()
-	m := reEmpreinte.FindStringSubmatch(body)
-	if m == nil {
-		t.Fatalf("pas d'empreinte dans la page : %s", body)
-	}
-	return m[1]
 }
 
 func planCreation(context.Context, provision.API, provision.Config, []inventory.App) (*provision.Plan, error) {
@@ -207,13 +195,13 @@ func TestProvisionPlanPuisApply(t *testing.T) {
 		t.Fatalf("config du plan : %+v", cfgPlan)
 	}
 
-	emp := empreinte(t, b)
-	w = poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "empreinte": {emp}, "confirmation": {"tac"}}, true)
+	w = poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "confirmation": {"tac"}}, true)
 	if w.Code != http.StatusBadRequest || apply || audit.Len() > 0 {
 		t.Fatalf("confirmation fausse : %d, apply %v", w.Code, apply)
 	}
 
-	w = poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "empreinte": {emp}, "confirmation": {"tacct"}}, true)
+	lire(h, "/provision?app=tacct&vm=1")
+	w = poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "confirmation": {"tacct"}}, true)
 	if w.Code != http.StatusOK || !apply || apiRun != provision.API(ecr) {
 		t.Fatalf("apply : %d, apply %v, api %T", w.Code, apply, apiRun)
 	}
@@ -248,10 +236,10 @@ func TestProvisionEnCours(t *testing.T) {
 		return nil
 	})
 	h := servir(e)
-	emp := empreinte(t, lire(h, "/provision?app=tacct&vm=1").Body.String())
+	lire(h, "/provision?app=tacct&vm=1")
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	w := poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "empreinte": {emp}, "confirmation": {"tacct"}}, true)
+	w := poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "confirmation": {"tacct"}}, true)
 	if w.Code != http.StatusConflict || appele || audit.Len() > 0 {
 		t.Fatalf("écriture concurrente : %d, appelé %v", w.Code, appele)
 	}
@@ -327,16 +315,50 @@ func TestProvisionPlanChange(t *testing.T) {
 		return nil
 	})
 	h := servir(e)
-	emp := empreinte(t, lire(h, "/provision?app=tacct&vm=1").Body.String())
+	lire(h, "/provision?app=tacct&vm=1")
 	computePlan = func(context.Context, provision.API, provision.Config, []inventory.App) (*provision.Plan, error) {
 		return &provision.Plan{Apps: []provision.AppPlan{{Name: "waf-tacct-1", UUID: "u", Fields: []provision.Change{{Key: "domains", Old: "a", New: "b"}}}}}, nil
 	}
-	w := poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "empreinte": {emp}, "confirmation": {"tacct"}}, true)
+	w := poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "confirmation": {"tacct"}}, true)
 	if w.Code != http.StatusConflict || appele || audit.Len() > 0 {
 		t.Fatalf("plan changé appliqué : %d, appelé %v", w.Code, appele)
 	}
-	if nouvelle := empreinte(t, w.Body.String()); nouvelle == emp || !strings.Contains(w.Body.String(), "domains : a -&gt; b") {
+	if !strings.Contains(w.Body.String(), "domains : a -&gt; b") {
 		t.Fatalf("nouveau plan non affiché : %s", w.Body.String())
+	}
+	w = poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "confirmation": {"tacct"}}, true)
+	if w.Code != http.StatusOK || !appele {
+		t.Fatalf("nouveau plan reconfirmé : %d, appelé %v", w.Code, appele)
+	}
+}
+
+func TestProvisionSansPlanVu(t *testing.T) {
+	e, _, _, audit := ecrituresTest(t)
+	appele := false
+	remplacerPlan(t, planCreation, func(context.Context, provision.API, provision.Config, []inventory.App, bool, io.Writer) error {
+		appele = true
+		return nil
+	})
+	h := servir(e)
+	w := poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "confirmation": {"tacct"}}, true)
+	if w.Code != http.StatusConflict || appele || audit.Len() > 0 {
+		t.Fatalf("POST sans plan affiché : %d, appelé %v", w.Code, appele)
+	}
+	maintenant := e.Maintenant()
+	lire(h, "/provision?app=tacct&vm=1")
+	e.Maintenant = func() time.Time { return maintenant.Add(dureePlan + time.Second) }
+	w = poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "confirmation": {"tacct"}}, true)
+	if w.Code != http.StatusConflict || appele {
+		t.Fatalf("plan affiché trop ancien : %d, appelé %v", w.Code, appele)
+	}
+	e2, _, _, _ := ecrituresTest(t)
+	h2 := servir(e2)
+	e2.Identite = fauxOperateur{user: "bob"}
+	lire(h2, "/provision?app=tacct&vm=1")
+	e2.Identite = fauxOperateur{user: "alice"}
+	w = poster(h2, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "confirmation": {"tacct"}}, true)
+	if w.Code != http.StatusConflict || appele {
+		t.Fatalf("plan vu par un autre opérateur : %d, appelé %v", w.Code, appele)
 	}
 }
 
