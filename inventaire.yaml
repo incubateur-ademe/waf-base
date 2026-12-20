@@ -102,6 +102,7 @@ apps:
   # IAM ORIGIN_TOKEN_QFDMOD. canonical : le WAF redirige les alias .ademe.fr et les .fr vers
   # le domaine principal, le seul que le gateway sert. Sans edge : les domaines .ademe.fr sont
   # en DNS seul, dont trois dans la zone Cloudflare ademe.fr, à laquelle ops n'a pas accès.
+  # live: false tant que ses hosts visent Scalingo, en attendant l'accès à la zone DNS principale.
   qfdmod:
     repo: incubateur-ademe/quefairedemesobjets
     platform: scaleway-serverless
@@ -109,7 +110,7 @@ apps:
     canonical: quefairedemesdechets.ademe.fr
     host_header: upstream
     crs_plugins: []
-    live: true
+    live: false
   # Préprod de Territoires en Transitions : le Traefik de tet-nonprod-apps, VM Coolify de
   # la startup, joint sous son nom d'origine (UPSTREAM_TET_PREPROD). host_header: visitor :
   # ce Traefik sert plusieurs apps et route d'après le Host. Sans verrou pour l'instant.
