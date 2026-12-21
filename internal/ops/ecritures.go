@@ -324,7 +324,7 @@ func (e *Ecritures) provision(w http.ResponseWriter, r *http.Request, op string)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), dureeEcriture)
 	defer cancel()
 	var b bytes.Buffer
-	err = runProvision(ctx, e.Ecriture, cfg, apps, true, &b)
+	err = runProvision(ctx, lectureEcriture{lectureSeule{e.Lecture}, e.Ecriture}, cfg, apps, true, &b)
 	v.Resultat = strings.TrimSpace(b.String())
 	e.journal(op, v, err)
 	code := http.StatusOK

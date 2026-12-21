@@ -75,6 +75,29 @@ func (lectureSeule) CreateTeamEnv(context.Context, coolify.SharedEnvWrite) error
 	return errLectureSeule
 }
 
+// lectureEcriture lit avec le jeton de lecture et n'écrit qu'avec celui
+// d'écriture : provision.Run recalcule le plan avant et après Apply, et ces
+// lectures exigent read:sensitive, que le jeton d'écriture n'a pas.
+type lectureEcriture struct {
+	lectureSeule
+	ecr provision.API
+}
+
+var _ provision.API = lectureEcriture{}
+
+func (l lectureEcriture) CreateApplication(ctx context.Context, body map[string]any) (string, error) {
+	return l.ecr.CreateApplication(ctx, body)
+}
+func (l lectureEcriture) UpdateApplication(ctx context.Context, uuid string, body map[string]any) error {
+	return l.ecr.UpdateApplication(ctx, uuid, body)
+}
+func (l lectureEcriture) UpsertApplicationEnvs(ctx context.Context, uuid string, envs []coolify.EnvWrite) error {
+	return l.ecr.UpsertApplicationEnvs(ctx, uuid, envs)
+}
+func (l lectureEcriture) CreateTeamEnv(ctx context.Context, e coolify.SharedEnvWrite) error {
+	return l.ecr.CreateTeamEnv(ctx, e)
+}
+
 // ProvisionVM : serveur et destination Coolify d'une VM WAF, et la référence
 // de base de ses apps quand elle diffère de celle de toutes les VM.
 type ProvisionVM struct {
