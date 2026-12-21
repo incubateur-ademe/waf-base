@@ -202,8 +202,11 @@ func TestProvisionPlanPuisApply(t *testing.T) {
 
 	lire(h, "/provision?app=tacct&vm=1")
 	w = poster(h, "/provision", url.Values{"app": {"tacct"}, "vm": {"1"}, "confirmation": {"tacct"}}, true)
-	if w.Code != http.StatusOK || !apply || apiRun != provision.API(ecr) {
-		t.Fatalf("apply : %d, apply %v, api %T", w.Code, apply, apiRun)
+	if w.Code != http.StatusOK || !apply {
+		t.Fatalf("apply : %d, apply %v", w.Code, apply)
+	}
+	if le, ok := apiRun.(lectureEcriture); !ok || le.ecr != provision.API(ecr) {
+		t.Fatalf("apply sans lecture par le jeton de lecture et écriture par celui d'écriture : %T", apiRun)
 	}
 	var l map[string]any
 	if err := json.Unmarshal(audit.Bytes(), &l); err != nil {
