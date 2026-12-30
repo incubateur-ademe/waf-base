@@ -208,6 +208,9 @@ func Main(ctx context.Context, args []string, getenv func(string) string, stdout
 		}
 		go ServirStatut(ctx, cfg.Opt.StatutAddr, HandlerConsole(cfg.State, SourceConfig(cfg), ecr), l.Printf)
 	}
+	if cfg.Opt.API != nil {
+		go servirSur(ctx, "API /v1", cfg.Opt.API.Addr, HandlerAPI(cfg, stderr), l.Printf)
+	}
 	o := &Runner{Cfg: cfg, Deps: d, Pulse: HTTPPulse{URL: cfg.PulseURL}, Logf: l.Printf, Taches: ts}
 	o.Boucle(ctx, Interval)
 	l.Printf("arrêt")

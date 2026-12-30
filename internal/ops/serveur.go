@@ -90,6 +90,10 @@ func HandlerConsole(state string, src SourceAjout, ecr *Ecritures) http.Handler 
 }
 
 func ServirStatut(ctx context.Context, addr string, h http.Handler, logf func(string, ...any)) {
+	servirSur(ctx, "page de statut", addr, h, logf)
+}
+
+func servirSur(ctx context.Context, nom, addr string, h http.Handler, logf func(string, ...any)) {
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           h,
@@ -105,9 +109,9 @@ func ServirStatut(ctx context.Context, addr string, h http.Handler, logf func(st
 		defer cancel()
 		_ = srv.Shutdown(sctx)
 	}()
-	logf("page de statut servie sur %s", addr)
+	logf("%s servie sur %s", nom, addr)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		logf("page de statut non servie : %v", err)
+		logf("%s non servie : %v", nom, err)
 	}
 }
 

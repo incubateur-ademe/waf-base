@@ -191,6 +191,26 @@ func dedup(l []string) []string {
 	return out
 }
 
+func (cfg Config) completer() Config {
+	if cfg.API == "" {
+		cfg.API = DefaultAPI
+	}
+	if cfg.OpsOrg == "" {
+		cfg.OpsOrg = DefaultOpsOrg
+	}
+	if cfg.OpsTeam == "" {
+		cfg.OpsTeam = DefaultOpsTeam
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	return cfg
+}
+
+func (cfg Config) client() *client {
+	return &client{api: strings.TrimSuffix(cfg.API, "/"), http: newHTTPClient(cfg.HTTP)}
+}
+
 // Audit contrôle le repo de chaque app : CODEOWNERS qui réserve waf/ à l'équipe
 // ops, équipe ops en write, protection de la branche déployée qui exige la
 // revue des code owners, waf/Dockerfile canonique, aucun .dockerignore dans
@@ -208,24 +228,13 @@ func AuditDepots(ctx context.Context, cfg Config, apps []inventory.App) (ecarts,
 	if len(apps) == 0 {
 		return nil, nil, nil, nil
 	}
-	if cfg.API == "" {
-		cfg.API = DefaultAPI
-	}
-	if cfg.OpsOrg == "" {
-		cfg.OpsOrg = DefaultOpsOrg
-	}
-	if cfg.OpsTeam == "" {
-		cfg.OpsTeam = DefaultOpsTeam
-	}
-	if cfg.Now == nil {
-		cfg.Now = time.Now
-	}
+	cfg = cfg.completer()
 	if err := cfg.check(); err != nil {
 		return nil, nil, nil, err
 	}
 	a := &auditor{
 		cfg:    cfg,
-		c:      &client{api: strings.TrimSuffix(cfg.API, "/"), http: newHTTPClient(cfg.HTTP)},
+		c:      cfg.client(),
 		team:   strings.ToLower("@" + cfg.OpsOrg + "/" + cfg.OpsTeam),
 		done:   map[string]bool{},
 		depots: map[string]*Depot{},
@@ -341,24 +350,69 @@ type installation struct {
 	SuspendedAt *string           `json:"suspended_at"`
 }
 
-// withOrg ajoute la lecture des membres de l'org.
-func (a *auditor) installToken(ctx context.Context, instPath, account string, withOrg bool) (string, error) {
-	jwt, err := appJWT(a.cfg.AppID, a.cfg.Key, a.cfg.Now())
+func (cfg Config) lireInstallation(ctx context.Context, c *client, instPath, account string) (installation, error) {
+	jwt, err := appJWT(cfg.AppID, cfg.Key, cfg.Now())
+	if err != nil {
+		return installation{}, err
+	}
+	var inst installation
+	if err := c.do(ctx, http.MethodGet, instPath, nil, authApp, jwt, nil, &inst); err != nil {
+		return installation{}, err
+	}
+	if inst.ID <= 0 {
+		return installation{}, errors.New("installation sans identifiant")
+	}
+	if !strings.EqualFold(inst.Account.Login, account) {
+		return installation{}, errors.New("installation d'un autre compte")
+	}
+	if inst.SuspendedAt != nil {
+		return installation{}, errors.New("installation suspendue")
+	}
+	return inst, nil
+}
+
+// creerJeton limite le jeton aux droits want, et aux repos donnés s'il y en a.
+func (cfg Config) creerJeton(ctx context.Context, c *client, inst installation, want map[string]string, repos ...string) (string, error) {
+	var missing []string
+	for _, k := range sortedKeys(want) {
+		if _, ok := inst.Permissions[k]; !ok {
+			missing = append(missing, k)
+		}
+	}
+	if len(missing) > 0 {
+		return "", fmt.Errorf("droits absents de l'installation : %s", strings.Join(missing, ", "))
+	}
+	jwt, err := appJWT(cfg.AppID, cfg.Key, cfg.Now())
 	if err != nil {
 		return "", err
 	}
-	var inst installation
-	if err := a.c.do(ctx, http.MethodGet, instPath, nil, authApp, jwt, nil, &inst); err != nil {
+	var tok struct {
+		Token       string            `json:"token"`
+		Permissions map[string]string `json:"permissions"`
+	}
+	body := map[string]any{"permissions": want}
+	if len(repos) > 0 {
+		body["repositories"] = repos
+	}
+	if err := c.do(ctx, http.MethodPost, fmt.Sprintf("/app/installations/%d/access_tokens", inst.ID), nil, authApp, jwt, body, &tok); err != nil {
 		return "", err
 	}
-	if inst.ID <= 0 {
-		return "", errors.New("installation sans identifiant")
+	if tok.Token == "" || len(tok.Token) > 1024 || strings.ContainsFunc(tok.Token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return "", errors.New("jeton d'installation de forme inattendue")
 	}
-	if !strings.EqualFold(inst.Account.Login, account) {
-		return "", errors.New("installation d'un autre compte")
+	for k, v := range tok.Permissions {
+		if want[k] != v {
+			return "", errors.New("jeton d'installation hors des droits demandés")
+		}
 	}
-	if inst.SuspendedAt != nil {
-		return "", errors.New("installation suspendue")
+	return tok.Token, nil
+}
+
+// withOrg ajoute la lecture des membres de l'org.
+func (a *auditor) installToken(ctx context.Context, instPath, account string, withOrg bool) (string, error) {
+	inst, err := a.cfg.lireInstallation(ctx, a.c, instPath, account)
+	if err != nil {
+		return "", err
 	}
 	want := map[string]string{}
 	for k, v := range repoPermissions {
@@ -390,36 +444,7 @@ func (a *auditor) installToken(ctx context.Context, instPath, account string, wi
 	if len(extra) > 0 {
 		a.note(label, "droits en lecture hors de la liste minimale : %s", strings.Join(extra, ", "))
 	}
-	var missing []string
-	for _, k := range sortedKeys(want) {
-		if _, ok := inst.Permissions[k]; !ok {
-			missing = append(missing, k)
-		}
-	}
-	if len(missing) > 0 {
-		return "", fmt.Errorf("droits absents de l'installation : %s", strings.Join(missing, ", "))
-	}
-	jwt, err = appJWT(a.cfg.AppID, a.cfg.Key, a.cfg.Now())
-	if err != nil {
-		return "", err
-	}
-	var tok struct {
-		Token       string            `json:"token"`
-		Permissions map[string]string `json:"permissions"`
-	}
-	body := map[string]any{"permissions": want}
-	if err := a.c.do(ctx, http.MethodPost, fmt.Sprintf("/app/installations/%d/access_tokens", inst.ID), nil, authApp, jwt, body, &tok); err != nil {
-		return "", err
-	}
-	if tok.Token == "" || len(tok.Token) > 1024 || strings.ContainsFunc(tok.Token, func(r rune) bool { return r <= ' ' || r > '~' }) {
-		return "", errors.New("jeton d'installation de forme inattendue")
-	}
-	for k, v := range tok.Permissions {
-		if want[k] != v {
-			return "", errors.New("jeton d'installation hors des droits demandés")
-		}
-	}
-	return tok.Token, nil
+	return a.cfg.creerJeton(ctx, a.c, inst, want)
 }
 
 type member struct {

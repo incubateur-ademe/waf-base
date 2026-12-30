@@ -20,8 +20,15 @@ var (
 	operateur      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]{0,99}$`)
 )
 
+// Identite est ce qu'oauth2-proxy atteste. Groupes vaut nil si la réponse ne
+// porte pas X-Auth-Request-Groups.
+type Identite struct {
+	User    string
+	Groupes []string
+}
+
 type entree struct {
-	user  string
+	id    Identite
 	expir time.Time
 }
 
@@ -62,45 +69,64 @@ func estNombre(s string) bool {
 }
 
 func (v *Verificateur) Operateur(ctx context.Context, r *http.Request) (string, error) {
+	id, err := v.Lire(ctx, r)
+	return id.User, err
+}
+
+func (v *Verificateur) Lire(ctx context.Context, r *http.Request) (Identite, error) {
 	c := v.cookies(r)
 	if c == "" {
-		return "", ErrNonConnecte
+		return Identite{}, ErrNonConnecte
 	}
 	cle := sha256.Sum256([]byte(c))
 	now := v.Maintenant()
 	v.mu.Lock()
 	if e, ok := v.cache[cle]; ok && now.Before(e.expir) {
 		v.mu.Unlock()
-		return e.user, nil
+		return e.id, nil
 	}
 	v.mu.Unlock()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.URL, nil)
 	if err != nil {
-		return "", err
+		return Identite{}, err
 	}
 	req.Header.Set("Cookie", c)
 	resp, err := v.HTTP.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("oauth2-proxy injoignable : %w", err)
+		return Identite{}, fmt.Errorf("oauth2-proxy injoignable : %w", err)
 	}
 	resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return "", ErrNonConnecte
+		return Identite{}, ErrNonConnecte
 	case resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusOK:
-		return "", fmt.Errorf("oauth2-proxy : statut %d", resp.StatusCode)
+		return Identite{}, fmt.Errorf("oauth2-proxy : statut %d", resp.StatusCode)
 	}
 	user := resp.Header.Get("X-Auth-Request-User")
 	if !operateur.MatchString(user) {
-		return "", fmt.Errorf("oauth2-proxy : identité invalide")
+		return Identite{}, fmt.Errorf("oauth2-proxy : identité invalide")
 	}
+
+	id := Identite{User: user, Groupes: groupes(resp.Header.Values("X-Auth-Request-Groups"))}
 
 	v.mu.Lock()
 	if v.cache == nil || len(v.cache) >= tailleCache {
 		v.cache = map[[32]byte]entree{}
 	}
-	v.cache[cle] = entree{user, now.Add(v.Duree)}
+	v.cache[cle] = entree{id, now.Add(v.Duree)}
 	v.mu.Unlock()
-	return user, nil
+	return id, nil
+}
+
+func groupes(entetes []string) []string {
+	var g []string
+	for _, e := range entetes {
+		for _, n := range strings.Split(e, ",") {
+			if n = strings.TrimSpace(n); n != "" {
+				g = append(g, n)
+			}
+		}
+	}
+	return g
 }

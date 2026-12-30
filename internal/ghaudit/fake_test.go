@@ -85,6 +85,8 @@ type fakeGH struct {
 	repos      map[string]*fakeRepo
 	installs   map[string]*fakeInstall
 	members    string
+	teams      string
+	fichiers   map[string]string
 	owners     string
 	orgRoles   string
 	roleTeams  map[string]string
@@ -369,6 +371,10 @@ func (f *fakeGH) serve(w http.ResponseWriter, r *http.Request) {
 		f.writeJSON(w, 201, string(b))
 	case len(segs) == 5 && segs[0] == "orgs" && segs[2] == "teams" && segs[4] == "members":
 		f.writeJSON(w, 200, paginate(f.members, r))
+	case len(segs) == 3 && segs[0] == "orgs" && segs[2] == "teams":
+		f.writeJSON(w, 200, paginate(f.teams, r))
+	case len(segs) > 4 && segs[0] == "repos" && segs[3] == "contents" && f.fichiers[p] != "":
+		f.writeJSON(w, 200, f.fichiers[p])
 	case len(segs) == 3 && segs[0] == "orgs" && segs[2] == "members" && r.URL.Query().Get("role") == "admin":
 		f.writeJSON(w, 200, paginate(f.owners, r))
 	case len(segs) == 3 && segs[0] == "orgs" && segs[2] == "organization-roles":
