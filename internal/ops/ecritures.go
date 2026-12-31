@@ -210,6 +210,12 @@ func memeOrigine(r *http.Request) bool {
 }
 
 // cible lit l'app et la VM demandées et vérifie que l'app va sur cette VM.
+// erreurCible désigne le champ de la demande qui ne va pas. Son texte ne cite
+// que la demande et l'inventaire : il peut être rendu tel quel.
+type erreurCible struct{ champ, msg string }
+
+func (e *erreurCible) Error() string { return e.msg }
+
 func (e *Ecritures) cible(ctx context.Context, appName, vmName string) (inventory.Inventory, inventory.App, ProvisionVM, error) {
 	var zero inventory.App
 	raw, platforms, err := e.Source(ctx)
@@ -227,21 +233,21 @@ func (e *Ecritures) cible(ctx context.Context, appName, vmName string) (inventor
 		}
 	}
 	if app == nil {
-		return inv, zero, ProvisionVM{}, fmt.Errorf("app %q absente de l'inventaire", appName)
+		return inv, zero, ProvisionVM{}, &erreurCible{"app", fmt.Sprintf("app %q absente de l'inventaire", appName)}
 	}
 	vm, ok := inv.VM(vmName)
 	if !ok {
-		return inv, zero, ProvisionVM{}, fmt.Errorf("VM %q absente de l'inventaire", vmName)
+		return inv, zero, ProvisionVM{}, &erreurCible{"vm", fmt.Sprintf("VM %q absente de l'inventaire", vmName)}
 	}
 	if vm.Stage != app.Stage {
-		return inv, zero, ProvisionVM{}, fmt.Errorf("app %s en stage %s, VM %s en stage %s", app.Name, app.Stage, vm.Name, vm.Stage)
+		return inv, zero, ProvisionVM{}, &erreurCible{"vm", fmt.Sprintf("app %s en stage %s, VM %s en stage %s", app.Name, app.Stage, vm.Name, vm.Stage)}
 	}
 	if !e.Cfg.Stages[vm.Stage] {
-		return inv, zero, ProvisionVM{}, fmt.Errorf("stage %s non traité par ce waf-ops", vm.Stage)
+		return inv, zero, ProvisionVM{}, &erreurCible{"vm", fmt.Sprintf("stage %s non traité par ce waf-ops", vm.Stage)}
 	}
 	pv, ok := e.Cfg.Provision.VMs[vm.Name]
 	if !ok {
-		return inv, zero, ProvisionVM{}, fmt.Errorf("VM %s absente de WAF_OPS_PROVISION", vm.Name)
+		return inv, zero, ProvisionVM{}, &erreurCible{"vm", fmt.Sprintf("VM %s absente de WAF_OPS_PROVISION", vm.Name)}
 	}
 	return inv, *app, pv, nil
 }
@@ -401,11 +407,11 @@ func (e *Ecritures) uuid(ctx context.Context, nom string) (string, error) {
 	}
 	switch len(trouve) {
 	case 0:
-		return "", fmt.Errorf("%s absente de Coolify : provision d'abord", nom)
+		return "", &erreurCible{"vm", fmt.Sprintf("%s absente de Coolify : provision d'abord", nom)}
 	case 1:
 		return trouve[0], nil
 	}
-	return "", fmt.Errorf("%d apps Coolify nommées %s : rien n'est lancé", len(trouve), nom)
+	return "", &erreurCible{"vm", fmt.Sprintf("%d apps Coolify nommées %s : rien n'est lancé", len(trouve), nom)}
 }
 
 // journal écrit une ligne JSON par écriture, rangée en kind=audit. Ni plan ni

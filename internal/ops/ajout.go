@@ -48,7 +48,7 @@ var ajoutTmpl = template.Must(template.New("ajout").Parse(ajoutHTML))
 
 // Demande : le formulaire d'ajout, tel que saisi.
 type Demande struct {
-	Nom, Repo, Plateforme, Stage, Hosts, Canonical, Edge, EdgeZones, HostHeader string
+	Nom, Repo, Branch, Plateforme, Stage, Hosts, Canonical, Edge, EdgeZones, HostHeader string
 }
 
 type FichierKit struct{ Chemin, Contenu string }
@@ -87,6 +87,7 @@ func entreeChangelog(a inventory.App, vm VueVM) EntreeChangelog {
 // L'ordre des champs est celui des apps de inventaire.yaml.
 type entreeAjout struct {
 	Repo       string   `yaml:"repo"`
+	Branch     string   `yaml:"branch,omitempty"`
 	Platform   string   `yaml:"platform"`
 	Hosts      []string `yaml:"hosts,flow"`
 	Canonical  string   `yaml:"canonical,omitempty"`
@@ -114,14 +115,14 @@ func PreparerAjout(raw []byte, platforms map[string]bool, d Demande) VueAjout {
 	if d.Nom == "" {
 		return v
 	}
-	for _, c := range []string{d.Nom, d.Repo, d.Plateforme, d.Stage, d.Hosts, d.Canonical, d.Edge, d.EdgeZones, d.HostHeader} {
+	for _, c := range []string{d.Nom, d.Repo, d.Branch, d.Plateforme, d.Stage, d.Hosts, d.Canonical, d.Edge, d.EdgeZones, d.HostHeader} {
 		if len(c) > maxChampAjout {
 			v.Erreurs = append(v.Erreurs, fmt.Sprintf("champ de plus de %d caractères", maxChampAjout))
 			return v
 		}
 	}
 	e := entreeAjout{
-		Repo: strings.TrimSpace(d.Repo), Platform: d.Plateforme, Hosts: liste(d.Hosts),
+		Repo: strings.TrimSpace(d.Repo), Branch: strings.TrimSpace(d.Branch), Platform: d.Plateforme, Hosts: liste(d.Hosts),
 		Canonical: strings.ToLower(strings.TrimSpace(d.Canonical)), CRSPlugins: []string{},
 	}
 	switch d.Edge {

@@ -80,10 +80,11 @@ func TestHandlerAPISansSession(t *testing.T) {
 	if o.API == nil {
 		t.Fatalf("API non configurée : %v", o.Erreurs)
 	}
-	h := HandlerAPI(Config{Opt: o, State: t.TempDir()}, io.Discard)
-	for _, chemin := range []string{"/v1/me", "/v1/wafs"} {
+	h, _ := HandlerAPI(Config{Opt: o, State: t.TempDir()}, nil, io.Discard, io.Discard)
+	for _, route := range []string{"GET /v1/me", "GET /v1/wafs", "POST /v1/checks/waf-app", "POST /v1/plans", "POST /v1/operations", "GET /v1/operations/x"} {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, chemin, nil))
+		methode, chemin, _ := strings.Cut(route, " ")
+		h.ServeHTTP(w, httptest.NewRequest(methode, chemin, nil))
 		if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "not_connected") {
 			t.Errorf("%s : %d %s", chemin, w.Code, w.Body)
 		}

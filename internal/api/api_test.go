@@ -50,6 +50,10 @@ func (f fausseIdentite) Lire(context.Context, *http.Request) (identite.Identite,
 	return f.id, f.err
 }
 
+func (f fausseIdentite) Refresh(ctx context.Context, r *http.Request) (identite.Identite, error) {
+	return f.Lire(ctx, r)
+}
+
 func appeler(t *testing.T, f fausseIdentite, methode, chemin, requestID string) (*httptest.ResponseRecorder, map[string]any) {
 	r := httptest.NewRequest(methode, chemin, nil)
 	if requestID != "" {

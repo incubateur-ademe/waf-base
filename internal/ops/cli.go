@@ -197,19 +197,26 @@ func Main(ctx context.Context, args []string, getenv func(string) string, stdout
 	for _, nom := range ko {
 		l.Printf("%s : configuration : %s", nom, cfg.Opt.Erreurs[nom])
 	}
-	if cfg.Opt.StatutAddr != "" {
-		ecr, err := NouvellesEcritures(cfg, getenv, stdout)
+	var ecr *Ecritures
+	if cfg.Opt.StatutAddr != "" || cfg.Opt.API != nil {
+		var err error
+		ecr, err = NouvellesEcritures(cfg, getenv, stdout)
 		switch {
 		case err != nil:
-			l.Printf("console : écritures non servies : %v", err)
+			l.Printf("écritures non servies : %v", err)
+			ecr = nil
 		case ecr != nil:
 			cfg.Ecritures = true
-			l.Printf("console : boutons Provision et Déployer servis")
+			l.Printf("écritures Provision et Déployer servies")
 		}
+	}
+	if cfg.Opt.StatutAddr != "" {
 		go ServirStatut(ctx, cfg.Opt.StatutAddr, HandlerConsole(cfg.State, SourceConfig(cfg), ecr), l.Printf)
 	}
 	if cfg.Opt.API != nil {
-		go servirSur(ctx, "API /v1", cfg.Opt.API.Addr, HandlerAPI(cfg, stderr), l.Printf)
+		h, stop := HandlerAPI(cfg, ecr, stderr, stdout)
+		defer stop()
+		go servirSur(ctx, "API /v1", cfg.Opt.API.Addr, h, l.Printf)
 	}
 	o := &Runner{Cfg: cfg, Deps: d, Pulse: HTTPPulse{URL: cfg.PulseURL}, Logf: l.Printf, Taches: ts}
 	o.Boucle(ctx, Interval)

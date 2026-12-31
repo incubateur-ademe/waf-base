@@ -82,13 +82,16 @@ func chargerAPI(getenv func(string) string, github *ghaudit.Config) (*API, error
 
 // HandlerAPI suppose cfg.Opt.API et cfg.Opt.GitHub non nil : chargerAPI refuse
 // l'un sans l'autre.
-func HandlerAPI(cfg Config, journal io.Writer) http.Handler {
+//
+// ecr nil : les routes d'écriture répondent qu'elles sont indisponibles. La
+// fonction rendue marque comme interrompues les opérations que l'arrêt coupe.
+func HandlerAPI(cfg Config, ecr *Ecritures, journal, audit io.Writer) (http.Handler, func()) {
 	a, gh := *cfg.Opt.API, *cfg.Opt.GitHub
 	l := slog.New(slog.NewJSONHandler(journal, nil))
 	echec := func(source string) func(error) {
 		return func(err error) { l.Error("source illisible", "source", source, "erreur", err.Error()) }
 	}
-	return (&api.Handler{
+	h := &api.Handler{
 		Identite: &identite.Verificateur{
 			URL: a.OAuth2URL, Cookie: a.Cookie, Duree: dureeMemo, Maintenant: time.Now,
 			HTTP: &http.Client{
@@ -122,7 +125,15 @@ func HandlerAPI(cfg Config, journal io.Writer) http.Handler {
 		},
 		Wafs: func() (api.Releve, error) { return api.LireReleve(filepath.Join(cfg.State, wafsFile)) },
 		Log:  l,
-	}).Routes()
+
+		CheckApp: checkApp(SourceConfig(cfg)),
+	}
+	if ecr == nil {
+		return h.Routes(), func() {}
+	}
+	m := ecr.manager(h.StartupsOf, slog.New(slog.NewJSONHandler(audit, nil)))
+	h.Operations = m
+	return h.Routes(), m.Shutdown
 }
 
 // releve reprend les écarts de la page, jamais ses notes : elles citent des

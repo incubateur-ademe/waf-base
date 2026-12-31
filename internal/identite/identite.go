@@ -86,6 +86,18 @@ func (v *Verificateur) Lire(ctx context.Context, r *http.Request) (Identite, err
 		return e.id, nil
 	}
 	v.mu.Unlock()
+	return v.Refresh(ctx, r)
+}
+
+// Refresh interroge oauth2-proxy sans passer par le cache : une écriture ne
+// s'appuie pas sur des droits retirés depuis une minute.
+func (v *Verificateur) Refresh(ctx context.Context, r *http.Request) (Identite, error) {
+	c := v.cookies(r)
+	if c == "" {
+		return Identite{}, ErrNonConnecte
+	}
+	cle := sha256.Sum256([]byte(c))
+	now := v.Maintenant()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.URL, nil)
 	if err != nil {
@@ -99,6 +111,9 @@ func (v *Verificateur) Lire(ctx context.Context, r *http.Request) (Identite, err
 	resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		v.mu.Lock()
+		delete(v.cache, cle)
+		v.mu.Unlock()
 		return Identite{}, ErrNonConnecte
 	case resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusOK:
 		return Identite{}, fmt.Errorf("oauth2-proxy : statut %d", resp.StatusCode)
