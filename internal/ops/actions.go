@@ -3,7 +3,6 @@ package ops
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,7 +76,7 @@ func (e *Ecritures) prepareProvision(ctx context.Context, _ operation.Caller, r 
 		Changes: changes,
 		Notes:   notes,
 		Confirm: true,
-		Base:    fmt.Sprintf("%x", sha256.Sum256(printed.Bytes())),
+		Base:    printed.String(),
 		Steps:   []string{stepProvision},
 		Run: func(ctx context.Context, t *operation.Tracker) (operation.Outcome, error) {
 			err := runProvision(ctx, lectureEcriture{lectureSeule{e.Lecture}, e.Ecriture}, cfg, apps, true, io.Discard)
