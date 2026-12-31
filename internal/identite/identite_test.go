@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,6 +20,11 @@ func banc(t *testing.T) (*Verificateur, *atomic.Int32, *string) {
 		switch r.Header.Get("Cookie") {
 		case "_oauth2_proxy_ops=bon", "_oauth2_proxy_ops_0=morceau; _oauth2_proxy_ops_1=suite":
 			w.Header().Set("X-Auth-Request-User", "alice")
+			w.WriteHeader(202)
+		case "_oauth2_proxy_ops=equipes":
+			w.Header().Set("X-Auth-Request-User", "alice")
+			w.Header().Add("X-Auth-Request-Groups", "incubateur-ademe, incubateur-ademe:ngc-admin")
+			w.Header().Add("X-Auth-Request-Groups", "autre:secops")
 			w.WriteHeader(202)
 		case "_oauth2_proxy_ops=bizarre":
 			w.Header().Set("X-Auth-Request-User", "<script>")
@@ -95,5 +101,24 @@ func TestExpirationDuCache(t *testing.T) {
 	v.Operateur(context.Background(), requete("_oauth2_proxy_ops=bon", ""))
 	if appels.Load() != 2 {
 		t.Fatalf("%d appels", appels.Load())
+	}
+}
+
+func TestGroupes(t *testing.T) {
+	v, appels, _ := banc(t)
+	r := requete("_oauth2_proxy_ops=equipes", "mallory")
+	r.Header.Set("X-Auth-Request-Groups", "incubateur-ademe:secops")
+	attendu := []string{"incubateur-ademe", "incubateur-ademe:ngc-admin", "autre:secops"}
+	for range 2 {
+		id, err := v.Lire(context.Background(), r)
+		if err != nil || id.User != "alice" || !slices.Equal(id.Groupes, attendu) {
+			t.Fatal(id, err)
+		}
+	}
+	if appels.Load() != 1 {
+		t.Fatalf("%d appels", appels.Load())
+	}
+	if id, err := v.Lire(context.Background(), requete("_oauth2_proxy_ops=bon", "")); err != nil || id.Groupes != nil {
+		t.Fatal(id, err)
 	}
 }

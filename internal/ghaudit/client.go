@@ -29,6 +29,7 @@ const (
 	reSHA   = `[0-9a-f]{40}(?:[0-9a-f]{24})?`
 	reID    = `[1-9][0-9]{0,19}`
 	reRepo  = `/repos/` + reOwner + `/` + reName
+	reFile  = `(?:[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}/){0,10}[A-Za-z0-9_-][A-Za-z0-9._-]{0,95}\.ya?ml`
 )
 
 type auth int
@@ -53,6 +54,7 @@ var routes = []route{
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/installation$`), authApp, nil},
 	{http.MethodPost, regexp.MustCompile(`^/app/installations/` + reID + `/access_tokens$`), authApp, nil},
 	{http.MethodGet, regexp.MustCompile(`^/orgs/` + reOwner + `/teams/[a-z0-9_-]{1,100}/members$`), authInstallation, []string{"page", "per_page"}},
+	{http.MethodGet, regexp.MustCompile(`^/orgs/` + reOwner + `/teams$`), authInstallation, []string{"page", "per_page"}},
 	{http.MethodGet, regexp.MustCompile(`^/orgs/` + reOwner + `/members$`), authInstallation, []string{"page", "per_page", "role"}},
 	{http.MethodGet, regexp.MustCompile(`^/orgs/` + reOwner + `/organization-roles$`), authInstallation, nil},
 	{http.MethodGet, regexp.MustCompile(`^/orgs/` + reOwner + `/organization-roles/` + reID + `/teams$`), authInstallation, []string{"page", "per_page"}},
@@ -63,6 +65,7 @@ var routes = []route{
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/rulesets/` + reID + `$`), authInstallation, []string{"includes_parents"}},
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/git/trees/` + reSHA + `$`), authInstallation, []string{"recursive"}},
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/git/blobs/` + reSHA + `$`), authInstallation, nil},
+	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/contents/` + reFile + `$`), authInstallation, nil},
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/commits$`), authInstallation, []string{"path", "sha", "per_page"}},
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/codeowners/errors$`), authInstallation, []string{"ref"}},
 	{http.MethodGet, regexp.MustCompile(`^` + reRepo + `/teams$`), authInstallation, []string{"page", "per_page"}},

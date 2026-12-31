@@ -346,7 +346,7 @@ func RenderStatut(w io.Writer, p Page) error {
 	return statutTmpl.Execute(w, p)
 }
 
-// ecrireStatut régénère index.html dans le dossier d'état.
+// ecrireStatut régénère index.html et wafs.json dans le dossier d'état.
 func ecrireStatut(ctx context.Context, cfg Config, d Deps, e Etat) error {
 	p, err := Statut(ctx, cfg, d, e)
 	if err != nil {
@@ -356,5 +356,12 @@ func ecrireStatut(ctx context.Context, cfg Config, d Deps, e Etat) error {
 	if err := RenderStatut(&b, p); err != nil {
 		return err
 	}
-	return writeAtomic(filepath.Join(cfg.State, indexFile), b.Bytes(), 0o600)
+	j, err := json.Marshal(releve(p))
+	if err != nil {
+		return err
+	}
+	return errors.Join(
+		writeAtomic(filepath.Join(cfg.State, indexFile), b.Bytes(), 0o600),
+		writeAtomic(filepath.Join(cfg.State, wafsFile), j, 0o600),
+	)
 }

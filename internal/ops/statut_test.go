@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/incubateur-ademe/waf-base/internal/api"
 	"github.com/incubateur-ademe/waf-base/internal/coolify"
 	"github.com/incubateur-ademe/waf-base/internal/ghaudit"
 )
@@ -157,6 +158,10 @@ func TestStatutEcritParLaBoucle(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "audit : waf-pilote : règle du firewall retirée") {
 		t.Fatal("page sans l'écart de l'audit")
+	}
+	r, err := api.LireReleve(filepath.Join(cfg.State, wafsFile))
+	if err != nil || len(r.Items) == 0 {
+		t.Fatalf("relevé des WAF après l'audit : %+v, %v", r, err)
 	}
 }
 

@@ -49,6 +49,7 @@ type Optionnelles struct {
 	CloudflareToken string
 	StatutAddr      string
 	StatutURL       string
+	API             *API
 	Prometheus      *Prometheus
 	Erreurs         map[string]string
 }
@@ -96,6 +97,11 @@ func chargerOptionnelles(getenv func(string) string, fgp FGP, state string) Opti
 		o.Erreurs[TacheStatut] = err.Error()
 	} else {
 		o.StatutAddr, o.StatutURL = addr, u
+	}
+	if a, err := chargerAPI(getenv, o.GitHub); err != nil {
+		o.Erreurs[optAPI] = err.Error()
+	} else {
+		o.API = a
 	}
 	return o
 }
