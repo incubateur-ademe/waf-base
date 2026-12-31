@@ -1,4 +1,5 @@
-// Package api sert à console-ops les droits de l'appelant et l'état des WAF, en lecture seule.
+// Package api sert à console-ops les droits de l'appelant, l'état des
+// WAF, et les écritures réservées à secops.
 package api
 
 import (
@@ -16,6 +17,7 @@ import (
 
 type Identite interface {
 	Lire(ctx context.Context, r *http.Request) (identite.Identite, error)
+	Refresh(ctx context.Context, r *http.Request) (identite.Identite, error)
 }
 
 type Handler struct {
@@ -24,6 +26,10 @@ type Handler struct {
 	Startups Source[[]string]
 	Wafs     func() (Releve, error)
 	Log      *slog.Logger
+
+	// Operations est nil quand ce waf-ops n'a pas de jeton d'écriture.
+	Operations Operations
+	CheckApp   func(context.Context, AppCheck) (AppCheckResult, error)
 }
 
 type moi struct {
@@ -33,12 +39,13 @@ type moi struct {
 }
 
 type probleme struct {
-	Title     string  `json:"title"`
-	Status    int     `json:"status"`
-	Detail    string  `json:"detail,omitempty"`
-	Code      string  `json:"code"`
-	RequestID string  `json:"request_id,omitempty"`
-	Fields    []champ `json:"fields,omitempty"`
+	Title       string  `json:"title"`
+	Status      int     `json:"status"`
+	Detail      string  `json:"detail,omitempty"`
+	Code        string  `json:"code"`
+	RequestID   string  `json:"request_id,omitempty"`
+	OperationID string  `json:"operation_id,omitempty"`
+	Fields      []champ `json:"fields,omitempty"`
 }
 
 type cleRequete struct{}
@@ -49,6 +56,10 @@ func (h *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/me", h.avecIdentite(h.me))
 	mux.HandleFunc("GET /v1/wafs", h.reserve([]string{RoleSecops, RoleTeam}, h.wafs))
+	mux.HandleFunc("POST /v1/checks/waf-app", h.reserve([]string{RoleSecops}, h.checkApp))
+	mux.HandleFunc("POST /v1/plans", h.withIdentity(h.Identite.Refresh, h.writable(h.createPlan)))
+	mux.HandleFunc("POST /v1/operations", h.withIdentity(h.Identite.Refresh, h.writable(h.createOperation)))
+	mux.HandleFunc("GET /v1/operations/{id}", h.avecIdentite(h.writable(h.readOperation)))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		h.introuvable(w, r)
 	})
@@ -69,8 +80,12 @@ func entetes(suite http.Handler) http.Handler {
 }
 
 func (h *Handler) avecIdentite(suite func(http.ResponseWriter, *http.Request, moi)) http.HandlerFunc {
+	return h.withIdentity(h.Identite.Lire, suite)
+}
+
+func (h *Handler) withIdentity(read func(context.Context, *http.Request) (identite.Identite, error), suite func(http.ResponseWriter, *http.Request, moi)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, err := h.Identite.Lire(r.Context(), r)
+		id, err := read(r.Context(), r)
 		// Un membre de l'organisation a toujours au moins un groupe. Leur
 		// absence vient d'un réglage d'oauth2-proxy, pas de la personne.
 		if err == nil && len(id.Groupes) == 0 {
