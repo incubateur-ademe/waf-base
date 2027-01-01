@@ -32,12 +32,50 @@ type AppCheck struct {
 	Branch   string   `json:"branch"`
 	Platform string   `json:"platform"`
 	Hosts    []string `json:"hosts"`
+
+	Canonical  string   `json:"canonical"`
+	Edge       string   `json:"edge"`
+	EdgeZones  []string `json:"edge_zones"`
+	HostHeader string   `json:"host_header"`
 }
 
+// AppCheckResult ne porte la suite de l'ajout (inventory_url et après) que si
+// l'entrée est valide.
 type AppCheckResult struct {
 	Valid    bool     `json:"valid"`
 	Messages []string `json:"messages"`
 	Block    *string  `json:"block"`
+
+	InventoryURL string           `json:"inventory_url,omitempty"`
+	EnvSuffix    string           `json:"env_suffix,omitempty"`
+	Files        []AppCheckFile   `json:"files,omitempty"`
+	VMs          []AppCheckVM     `json:"vms,omitempty"`
+	DNS          []AppCheckRecord `json:"dns,omitempty"`
+	NextSteps    []string         `json:"next_steps,omitempty"`
+	Changelog    []AppCheckEntry  `json:"changelog,omitempty"`
+}
+
+type AppCheckFile struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+type AppCheckVM struct {
+	Name     string `json:"name"`
+	IP       string `json:"ip"`
+	Resource string `json:"resource"`
+}
+
+type AppCheckRecord struct {
+	Host       string `json:"host"`
+	Type       string `json:"type"`
+	Value      string `json:"value"`
+	Cloudflare string `json:"cloudflare"`
+}
+
+type AppCheckEntry struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
 }
 
 // writable refuse une écriture quand ce waf-ops n'a pas de jeton d'écriture.

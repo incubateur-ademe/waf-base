@@ -21,10 +21,11 @@ import (
 )
 
 const (
-	ajoutCSP        = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-	editInventaire  = "https://github.com/incubateur-ademe/waf-base/edit/main/inventaire.yaml"
-	maxChampAjout   = 2000
-	hostHeaderAmont = "upstream"
+	ajoutCSP          = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+	editInventaire    = "https://github.com/incubateur-ademe/waf-base/edit/main/inventaire.yaml"
+	maxChampAjout     = 2000
+	hostHeaderAmont   = "upstream"
+	hostHeaderVisitor = "visitor"
 )
 
 //go:embed kit/*
