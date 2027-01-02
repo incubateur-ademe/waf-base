@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing/fstest"
 	"time"
 
@@ -346,8 +347,30 @@ func RenderStatut(w io.Writer, p Page) error {
 	return statutTmpl.Execute(w, p)
 }
 
+// statutMu couvre la lecture et l'écriture : sans lui, une régénération commencée
+// avant une écriture remplacerait un relevé plus récent.
+var statutMu sync.Mutex
+
 // ecrireStatut régénère index.html et wafs.json dans le dossier d'état.
 func ecrireStatut(ctx context.Context, cfg Config, d Deps, e Etat) error {
+	statutMu.Lock()
+	defer statutMu.Unlock()
+	return genererStatut(ctx, cfg, d, e)
+}
+
+// refreshStatut régénère les mêmes fichiers depuis le dernier état écrit par la boucle.
+// Avant le premier contrôle, le relevé n'aurait pas de date et serait refusé à la lecture.
+func refreshStatut(ctx context.Context, cfg Config, d Deps) error {
+	statutMu.Lock()
+	defer statutMu.Unlock()
+	e, err := LireEtat(cfg.State)
+	if err != nil || e.Controle.A.IsZero() {
+		return err
+	}
+	return genererStatut(ctx, cfg, d, e)
+}
+
+func genererStatut(ctx context.Context, cfg Config, d Deps, e Etat) error {
 	p, err := Statut(ctx, cfg, d, e)
 	if err != nil {
 		return err

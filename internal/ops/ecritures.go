@@ -71,6 +71,8 @@ type Ecritures struct {
 	Audit      io.Writer
 	Sonde      Sonde
 	Maintenant func() time.Time
+	// Refresh régénère le relevé servi par GET /v1/wafs. nil : rien à régénérer.
+	Refresh func(context.Context)
 
 	mu sync.Mutex
 	// vus : dernier plan affiché par opérateur, app et VM. Le POST n'applique

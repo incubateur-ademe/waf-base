@@ -207,6 +207,13 @@ func Main(ctx context.Context, args []string, getenv func(string) string, stdout
 			ecr = nil
 		case ecr != nil:
 			cfg.Ecritures = true
+			ecr.Refresh = func(ctx context.Context) {
+				ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
+				defer cancel()
+				if err := refreshStatut(ctx, cfg, d); err != nil {
+					l.Printf("relevé non régénéré après une écriture : %v", err)
+				}
+			}
 			l.Printf("écritures Provision et Déployer servies")
 		}
 	}

@@ -80,6 +80,9 @@ func (e *Ecritures) teamVariable(ctx context.Context, key, comment string, value
 				return operation.Outcome{}, checkFailed(t, stepReadBack, key+" absente de Coolify après son enregistrement")
 			}
 			t.Step(stepReadBack, operation.OK, key+" présente dans Coolify")
+			if e.Refresh != nil {
+				e.Refresh(ctx)
+			}
 			return operation.Outcome{Details: "variable d'équipe " + key + " créée"}, nil
 		},
 	}, nil

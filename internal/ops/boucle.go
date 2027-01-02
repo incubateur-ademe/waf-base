@@ -25,8 +25,9 @@ const (
 	pulseKO      = "waf-ops-ko: "
 	maxPulseBody = 2000
 	// Un passage qui dépasse ce délai est coupé : le suivant repart à l'heure.
-	runTimeout = 2 * time.Minute
-	etatFile   = "etat.json"
+	runTimeout     = 2 * time.Minute
+	refreshTimeout = 30 * time.Second
+	etatFile       = "etat.json"
 )
 
 // Le check updown cherche « waf-ops-ok » n'importe où dans le corps, sans
