@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -162,6 +163,41 @@ func TestStatutEcritParLaBoucle(t *testing.T) {
 	r, err := api.LireReleve(filepath.Join(cfg.State, wafsFile))
 	if err != nil || len(r.Items) == 0 {
 		t.Fatalf("relevé des WAF après l'audit : %+v, %v", r, err)
+	}
+}
+
+func TestStatutReecritQuandLInventaireChange(t *testing.T) {
+	cfg := testCfg(t)
+	d, _ := pilotDeps(t, ipPP+"/32")
+	audits := 0
+	o := &Runner{Cfg: cfg, Deps: d, Pulse: &fakePulse{}, Logf: t.Logf, Taches: []Tache{{Nom: "audit", Periode: time.Hour, Delai: time.Minute, Run: func(context.Context, map[string]time.Time) (Rapport, map[string]time.Time, error) {
+		audits++
+		return Rapport{}, nil, nil
+	}}}}
+	o.Passage(context.Background())
+	releve := filepath.Join(cfg.State, wafsFile)
+	if err := os.Remove(releve); err != nil {
+		t.Fatal(err)
+	}
+	o.Passage(context.Background())
+	if _, err := os.Stat(releve); err == nil {
+		t.Fatal("relevé réécrit sans changement d'inventaire")
+	}
+	b, err := os.ReadFile(cfg.Inventaire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg.Inventaire, []byte(strings.ReplaceAll(string(b), "waf-pilote", "waf-nouveau")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o = &Runner{Cfg: cfg, Deps: d, Pulse: &fakePulse{}, Logf: t.Logf, Taches: o.Taches}
+	o.Passage(context.Background())
+	r, err := api.LireReleve(releve)
+	if err != nil || !slices.ContainsFunc(r.Items, func(w api.Waf) bool { return w.App == "waf-nouveau" }) {
+		t.Fatalf("relevé sans la nouvelle app : %+v, %v", r.Items, err)
+	}
+	if audits != 1 {
+		t.Fatalf("audit lancé %d fois", audits)
 	}
 }
 

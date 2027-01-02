@@ -2,6 +2,8 @@ package ops
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -98,6 +100,8 @@ func (p HTTPPulse) Send(ctx context.Context, body string) error {
 type Etat struct {
 	Controle EtatControle         `json:"controle"`
 	Taches   map[string]EtatTache `json:"taches,omitempty"`
+	// Inventaire est l'empreinte de l'inventaire du dernier statut écrit.
+	Inventaire string `json:"inventaire,omitempty"`
 }
 
 type EtatControle struct {
@@ -370,13 +374,34 @@ func (o *Runner) Passage(ctx context.Context) {
 	if werr := writeEtat(o.Cfg.State, *o.etat); werr != nil {
 		logf("état non écrit : %v", werr)
 	}
-	if ran["audit"] || ran[TacheGitHub] {
+	inventaire := empreinteInventaire(o.Cfg.State)
+	change := o.etat.Inventaire != "" && inventaire != "" && inventaire != o.etat.Inventaire
+	if ran["audit"] || ran[TacheGitHub] || change {
 		sctx, scancel := context.WithTimeout(ctx, runTimeout)
+		defer scancel()
 		if serr := ecrireStatut(sctx, o.Cfg, o.Deps, *o.etat); serr != nil {
 			logf("page de statut non écrite : %v", serr)
+			return
 		}
-		scancel()
+		if inventaire == o.etat.Inventaire {
+			return
+		}
+		o.etat.Inventaire = inventaire
+		if werr := writeEtat(o.Cfg.State, *o.etat); werr != nil {
+			logf("état non écrit : %v", werr)
+		}
 	}
+}
+
+// empreinteInventaire porte sur la copie de l'inventaire, réécrite seulement
+// quand l'inventaire relu est valide.
+func empreinteInventaire(state string) string {
+	b, err := os.ReadFile(filepath.Join(state, inventoryCache))
+	if err != nil {
+		return ""
+	}
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
 }
 
 // Passage fait un passage sans tâche, l'état relu sur le disque.

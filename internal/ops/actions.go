@@ -34,7 +34,7 @@ const (
 // boutons de l'ancien écran : une seule écriture à la fois, d'où qu'elle vienne.
 func (e *Ecritures) manager(startups func(context.Context, string) ([]string, error), l *slog.Logger) *operation.Manager {
 	return &operation.Manager{
-		Actions:  map[string]operation.Action{actionProvision: e.prepareProvision, actionDeploy: e.prepareDeploy},
+		Actions:  map[string]operation.Action{actionProvision: e.prepareProvision, actionDeploy: e.prepareDeploy, actionSetUpstream: e.prepareSetUpstream, actionLock: e.prepareLock, actionCheck: e.prepareCheck},
 		Startups: startups,
 		Now:      e.Maintenant,
 		Log:      l,
@@ -320,7 +320,7 @@ func addFollowUp(res *api.AppCheckResult, v VueAjout) {
 }
 
 func nextSteps(v VueAjout) []string {
-	upstream := "Saisir la variable d'équipe UPSTREAM_" + v.Suffixe + " dans Coolify (équipe SecOps) : URL de l'origine."
+	upstream := "Enregistrer la variable d'équipe UPSTREAM_" + v.Suffixe + " : URL de l'origine."
 	switch v.Edge {
 	case render.EdgeProxy:
 		upstream += " Saisir aussi EDGE_SECRET_" + v.Suffixe + " et la transmettre à la startup pour son proxy."
@@ -332,12 +332,12 @@ func nextSteps(v VueAjout) []string {
 		lock = "Limiter le firewall Scalingo de l'app aux seules IP des VM WAF"
 	}
 	return []string{
+		"Fusionner la PR d'inventaire.",
 		upstream,
-		"Fusionner la PR d'inventaire, puis provisionner l'app sur chaque VM.",
-		"Déployer l'app sur chaque VM : la provision ne déploie pas.",
-		"Contrôler hors trafic : conteneur sain, mode block, attaque canonique bloquée.",
+		"Provisionner l'app sur chaque VM, puis la déployer : la provision ne déploie pas.",
+		"Contrôler hors trafic sur chaque VM : conteneur sain, requête ordinaire admise, attaque canonique bloquée.",
 		"Poser le DNS, puis passer l'app en live: true par une PR d'inventaire.",
-		lock + ", puis poser LOCK_" + v.Suffixe + ".",
+		lock + ", puis enregistrer LOCK_" + v.Suffixe + ".",
 	}
 }
 
