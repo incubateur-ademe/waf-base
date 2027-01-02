@@ -35,7 +35,22 @@ type fauxCoolify struct {
 	provision.API
 	apps    []coolify.AppSummary
 	deploys []string
+	team    []coolify.SharedEnv
+	status  string
 	err     error
+}
+
+func (f *fauxCoolify) GetApplication(context.Context, string) (coolify.Application, error) {
+	return coolify.Application{"status": f.status}, nil
+}
+
+func (f *fauxCoolify) ListTeamEnvs(context.Context) ([]coolify.SharedEnv, error) {
+	return f.team, nil
+}
+
+func (f *fauxCoolify) CreateTeamEnv(_ context.Context, w coolify.SharedEnvWrite) error {
+	f.team = append(f.team, coolify.SharedEnv{Key: w.Key, Value: coolify.Str{Set: true, Value: w.Value}})
+	return f.err
 }
 
 func (f *fauxCoolify) ListApplications(context.Context) ([]coolify.AppSummary, error) {

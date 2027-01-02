@@ -69,6 +69,7 @@ type Ecritures struct {
 	Identite   Operateur
 	Cloudflare func(token string) (cloudflare.API, error)
 	Audit      io.Writer
+	Sonde      Sonde
 	Maintenant func() time.Time
 
 	mu sync.Mutex
