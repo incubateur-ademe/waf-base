@@ -8,10 +8,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/incubateur-ademe/waf-base/internal/api"
 	"github.com/incubateur-ademe/waf-base/internal/coolify"
 	"github.com/incubateur-ademe/waf-base/internal/operation"
 )
@@ -74,11 +78,36 @@ func TestLock(t *testing.T) {
 			t.Fatalf("%s : %v", target, err)
 		}
 	}
+	cfg := testCfg(t)
+	cfg.Stages["prod"] = true
+	if err := os.MkdirAll(cfg.State, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var etat Etat
+	etat.Controle.A = e.Maintenant()
+	if err := writeEtat(cfg.State, etat); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := pilotDeps(t)
+	d.Coolify = ecr
+	e.Refresh = func(ctx context.Context) {
+		if err := refreshStatut(ctx, cfg, d); err != nil {
+			t.Errorf("relevé : %v", err)
+		}
+	}
 	if op, _ := run(t, e, request(actionLock, `{}`)); op.Status != operation.Succeeded {
 		t.Fatalf("%+v", op)
 	}
 	if len(ecr.team) != 1 || ecr.team[0].Key != "LOCK_TACCT" || ecr.team[0].Value.Value != "2026-12-19T10:00:00Z" {
 		t.Fatalf("variable : %+v", ecr.team)
+	}
+	r, err := api.LireReleve(filepath.Join(cfg.State, wafsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(r.Items, func(w api.Waf) bool { return w.App == "tacct" })
+	if i < 0 || r.Items[i].Details == nil || r.Items[i].Details.Lock != "set" {
+		t.Fatalf("verrouillage absent du relevé : %+v", r.Items)
 	}
 }
 
