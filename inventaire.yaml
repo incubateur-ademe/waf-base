@@ -55,7 +55,7 @@ apps:
     hosts: [waf-test.incubateur.ademe.dev]
     host_header: upstream
     crs_plugins: []
-    live: false
+    live: true
     stage: preprod
   # Préprod de QFDMO sur Scaleway Serverless, comme qfdmod : son gateway nginx, appelé avec
   # la clé IAM ORIGIN_TOKEN_QFDMOD_PREPROD. canonical : le WAF redirige lvao vers le domaine
