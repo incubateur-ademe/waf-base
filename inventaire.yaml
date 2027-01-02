@@ -47,6 +47,16 @@ apps:
     crs_plugins: []
     live: true
     stage: preprod
+  # Temporaire : essai d'ajout depuis la console, devant l'app de waf-pilote. À retirer après l'essai.
+  waf-test:
+    repo: incubateur-ademe/waf-test
+    branch: main
+    platform: scalingo
+    hosts: [waf-test.incubateur.ademe.dev]
+    host_header: upstream
+    crs_plugins: []
+    live: false
+    stage: preprod
   # Préprod de QFDMO sur Scaleway Serverless, comme qfdmod : son gateway nginx, appelé avec
   # la clé IAM ORIGIN_TOKEN_QFDMOD_PREPROD. canonical : le WAF redirige lvao vers le domaine
   # principal.
