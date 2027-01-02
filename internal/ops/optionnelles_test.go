@@ -245,12 +245,15 @@ func TestAuditsGitHubCloudflare(t *testing.T) {
 		for _, a := range apps {
 			vus = append(vus, a.Name)
 		}
-		return []string{"incubateur-ademe/waf-pilote : CODEOWNERS absent"}, nil, nil, nil
+		if apps[0].Name == "brouillon" {
+			return []string{"incubateur-ademe/brouillon : waf/ absent de main"}, nil, map[string]ghaudit.Depot{"brouillon": {Erreurs: []string{"waf/ absent de main"}}}, errors.New("coupée")
+		}
+		return []string{"incubateur-ademe/waf-pilote : CODEOWNERS absent"}, nil, map[string]ghaudit.Depot{"waf-pilote": {}}, nil
 	}
 	t.Cleanup(func() { ghAudit = ghaudit.AuditDepots })
-	r, err := GitHub(context.Background(), cfg, d)
-	if err != nil || strings.Join(vus, ",") != "koyo,waf-pilote" || r.Apps != 2 || len(r.Ecarts) != 1 {
-		t.Fatalf("github : %v %v %+v (apps live du stage, toutes plateformes)", err, vus, r)
+	r, depots, err := gitHub(context.Background(), cfg, d)
+	if err != nil || strings.Join(vus, ",") != "koyo,waf-pilote,brouillon" || r.Apps != 2 || len(r.Ecarts) != 1 || len(depots) != 2 {
+		t.Fatalf("github : %v %v %+v %v (écarts des seules apps live, dépôt des autres lu sans écart)", err, vus, r, depots)
 	}
 
 	cf, _ := cloudflare.New("jeton-cloudflare-de-test-0123456789")

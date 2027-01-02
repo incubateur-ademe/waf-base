@@ -131,6 +131,13 @@ func (a *auditor) ecart(label, format string, args ...any) {
 	a.ecarts = append(a.ecarts, label+" : "+fmt.Sprintf(format, args...))
 }
 
+// illisible est l'écart qui empêche de lire waf/ : la liste des étapes de la
+// page de statut le reprend.
+func (a *auditor) illisible(t target, format string, args ...any) {
+	a.ecart(t.repo, format, args...)
+	a.depot(t).erreur(format, args...)
+}
+
 func (a *auditor) note(label, format string, args ...any) {
 	a.notes = append(a.notes, label+" : "+fmt.Sprintf(format, args...))
 }
@@ -275,9 +282,9 @@ func AuditDepots(ctx context.Context, cfg Config, apps []inventory.App) (ecarts,
 		o := strings.ToLower(t.owner)
 		switch {
 		case outside[strings.ToLower(t.repo)]:
-			a.ecart(t.repo, "repo hors de l'installation de l'App d'audit, ou App non installée sur %s", t.owner)
+			a.illisible(t, "repo hors de l'installation de l'App d'audit, ou App non installée sur %s", t.owner)
 		case failed[o] != nil:
-			a.ecart(t.repo, "App d'audit GitHub inutilisable sur %s : %v", t.owner, failed[o])
+			a.illisible(t, "App d'audit GitHub inutilisable sur %s : %v", t.owner, failed[o])
 		default:
 			a.auditTarget(ctx, tokens[o], t)
 		}
@@ -543,13 +550,13 @@ func (a *auditor) auditTarget(ctx context.Context, tok string, t target) {
 	err := a.c.do(ctx, http.MethodGet, "/repos/"+t.owner+"/"+t.name, nil, authInstallation, tok, nil, &repo)
 	switch {
 	case isStatus(err, http.StatusNotFound):
-		a.ecart(t.repo, "repo introuvable ou hors de l'installation de l'App d'audit")
+		a.illisible(t, "repo introuvable ou hors de l'installation de l'App d'audit")
 		return
 	case isStatus(err, http.StatusMovedPermanently):
-		a.ecart(t.repo, "repo renommé ou transféré, inventaire à corriger")
+		a.illisible(t, "repo renommé ou transféré, inventaire à corriger")
 		return
 	case err != nil:
-		a.ecart(t.repo, "audit GitHub incomplet : %v", err)
+		a.illisible(t, "audit GitHub incomplet : %v", err)
 		return
 	}
 	if repo.DefaultBranch != t.branch {
@@ -565,7 +572,11 @@ func (a *auditor) auditTarget(ctx context.Context, tok string, t target) {
 		}
 	}
 	if err := a.files(ctx, tok, t); err != nil {
-		a.ecart(t.repo, "fichiers de %s non audités : %v", t.branch, err)
+		if a.depot(t).Fichiers == nil {
+			a.illisible(t, "fichiers de %s non audités : %v", t.branch, err)
+		} else {
+			a.ecart(t.repo, "fichiers de %s non audités : %v", t.branch, err)
+		}
 	}
 	if a.once("droits\x00" + repoKey) {
 		if err := a.access(ctx, tok, t); err != nil {
@@ -884,7 +895,7 @@ func (a *auditor) files(ctx context.Context, tok string, t target) error {
 	}
 	err := a.c.do(ctx, http.MethodGet, "/repos/"+t.owner+"/"+t.name+"/branches/"+pathEscapeRef(t.branch), nil, authInstallation, tok, nil, &br)
 	if isStatus(err, http.StatusNotFound) {
-		a.ecart(t.repo, "branche %s absente", t.branch)
+		a.illisible(t, "branche %s absente", t.branch)
 		return nil
 	}
 	if err != nil {
@@ -915,11 +926,11 @@ func (a *auditor) wafTree(ctx context.Context, tok string, t target, root gitTre
 	for i, seg := range strings.Split(t.dir, "/") {
 		e, ok := find(cur.Entries, seg)
 		if !ok {
-			a.ecart(t.repo, "%s/ absent de %s", t.dir, t.branch)
+			a.illisible(t, "%s/ absent de %s", t.dir, t.branch)
 			return nil, nil
 		}
 		if e.Type != "tree" {
-			a.ecart(t.repo, "%s n'est pas un dossier sur %s", t.dir, t.branch)
+			a.illisible(t, "%s n'est pas un dossier sur %s", t.dir, t.branch)
 			return nil, nil
 		}
 		dir = e
@@ -936,7 +947,7 @@ func (a *auditor) wafTree(ctx context.Context, tok string, t target, root gitTre
 		return nil, err
 	}
 	if tr.Truncated {
-		a.ecart(t.repo, "arbre de %s/ tronqué par GitHub, %s/ non contrôlé", t.dir, t.dir)
+		a.illisible(t, "arbre de %s/ tronqué par GitHub, %s/ non contrôlé", t.dir, t.dir)
 		return nil, nil
 	}
 	a.collect(ctx, tok, t, tr)
