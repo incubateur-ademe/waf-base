@@ -5,7 +5,9 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +90,9 @@ func TestCheck(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 		}
 	}
+	redirect := func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://"+r.Host+r.URL.String(), http.StatusMovedPermanently)
+	}
 	const live, draft = "tacct", "brouillon"
 	for name, c := range map[string]struct {
 		target    string
@@ -96,11 +101,14 @@ func TestCheck(t *testing.T) {
 		untrusted bool
 		failed    string
 	}{
-		"bloque":                        {target: live, handler: block},
-		"certificat pas encore délivré": {target: draft, handler: block, untrusted: true},
-		"certificat refusé en service":  {target: live, handler: block, untrusted: true, failed: stepCertificate},
-		"laisse passer":                 {target: live, handler: admit, failed: stepAttack},
-		"refuse tout":                   {target: live, handler: refuse, failed: stepBenign},
+		"bloque":                   {target: live, handler: block},
+		"avant la mise en service": {target: draft, handler: redirect},
+		"sans route avant la mise en service": {target: draft, failed: stepBenign, handler: func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}},
+		"certificat refusé en service": {target: live, handler: block, untrusted: true, failed: stepCertificate},
+		"laisse passer":                {target: live, handler: admit, failed: stepAttack},
+		"refuse tout":                  {target: live, handler: refuse, failed: stepBenign},
 		"conteneur malade": {target: live, status: "running:unhealthy", failed: stepContainer, handler: func(http.ResponseWriter, *http.Request) {
 			t.Error("requête envoyée à un conteneur malade")
 		}},
@@ -113,15 +121,23 @@ func TestCheck(t *testing.T) {
 			}
 			p := newPKI(t)
 			sonde, dials := sondeServerCerts(t, c.handler, p, func(*tls.ClientHelloInfo) tls.Certificate {
-				return p.leafNoms(t, time.Now().Add(24*time.Hour), "tacct.ademe.fr", "brouillon.example.org")
+				return p.leafNoms(t, time.Now().Add(24*time.Hour), "tacct.ademe.fr")
 			})
 			if c.untrusted {
 				sonde.TLS = nil
 			}
+			if c.target == draft {
+				srv := httptest.NewServer(c.handler)
+				t.Cleanup(srv.Close)
+				sonde.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+					*dials = append(*dials, addr)
+					return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+				}
+			}
 			e.Sonde = sonde
 			r, addr := request(actionCheck, `{"vm":"1"}`), "78.232.54.148:443"
 			if c.target == draft {
-				r, addr = request(actionCheck, `{"vm":"preprod"}`), "78.232.51.183:443"
+				r, addr = request(actionCheck, `{"vm":"preprod"}`), "78.232.51.183:80"
 			}
 			r.Target = c.target
 			op, _ := run(t, e, r)
@@ -137,8 +153,8 @@ func TestCheck(t *testing.T) {
 				if (s.Result == operation.Failed) != (s.Name == c.failed) {
 					t.Fatalf("étapes : %+v", op.Steps)
 				}
-				if s.Name == stepCertificate && c.failed == "" && (s.Result == operation.Skipped) != c.untrusted {
-					t.Fatalf("certificat : %+v", s)
+				if (s.Name == stepCertificate || s.Name == stepAttack) && c.failed == "" && (s.Result == operation.Skipped) != (c.target == draft) {
+					t.Fatalf("étape : %+v", s)
 				}
 			}
 		})

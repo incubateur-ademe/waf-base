@@ -56,8 +56,12 @@ func (s Sonde) client(routeur, origine string) *http.Client {
 	}
 	dial := d
 	if routeur != "" {
-		dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return d(ctx, network, net.JoinHostPort(routeur, "443"))
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			_, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			return d(ctx, network, net.JoinHostPort(routeur, port))
 		}
 	}
 	var tc *tls.Config

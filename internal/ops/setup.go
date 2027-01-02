@@ -18,7 +18,6 @@ import (
 	"github.com/incubateur-ademe/waf-base/internal/operation"
 	"github.com/incubateur-ademe/waf-base/internal/policy"
 	"github.com/incubateur-ademe/waf-base/internal/provision"
-	"github.com/incubateur-ademe/waf-base/internal/render"
 	"github.com/incubateur-ademe/waf-base/internal/selftest"
 )
 
@@ -165,9 +164,13 @@ func (e *Ecritures) prepareCheck(ctx context.Context, _ operation.Caller, r oper
 	if err != nil {
 		return operation.Draft{}, targetError(err)
 	}
+	note := "Le contrôle envoie une requête ordinaire et une attaque de test à la VM, sans passer par le DNS."
+	if !app.Live {
+		note = "L'app n'est pas en service : le contrôle envoie une seule requête HTTP à la VM, sans passer par le DNS. Le certificat et l'attaque de test se contrôlent après la mise en service."
+	}
 	return operation.Draft{
 		Changes: []operation.Change{{Label: "Contrôle hors trafic", After: ptr(name)}},
-		Notes:   []string{"Le contrôle envoie une requête ordinaire et une attaque de test à la VM, sans passer par le DNS."},
+		Notes:   []string{note},
 		Base:    uuid,
 		Steps:   []string{stepContainer, stepCertificate, stepBenign, stepAttack},
 		Run: func(ctx context.Context, t *operation.Tracker) (operation.Outcome, error) {
@@ -188,34 +191,18 @@ func (e *Ecritures) runCheck(ctx context.Context, t *operation.Tracker, app inve
 	t.Step(stepContainer, operation.OK, "conteneur sain")
 
 	client := e.Sonde.client(addr, host)
-	code, err := get(ctx, client, host)
+	if !app.Live {
+		return checkDraft(ctx, t, client, host)
+	}
+	code, _, err := get(ctx, client, "https://"+host+"/")
 	var invalid *tls.CertificateVerificationError
-	switch {
-	case errors.As(err, &invalid) && app.Live:
+	if errors.As(err, &invalid) {
 		return operation.Outcome{}, checkFailed(t, stepCertificate, "certificat refusé pour "+host)
-	case errors.As(err, &invalid):
-		// Let's Encrypt ne délivre le certificat qu'après la bascule DNS. La VM est jointe par son
-		// adresse et aucun secret n'est envoyé.
-		probe := e.Sonde
-		probe.TLS = &tls.Config{InsecureSkipVerify: true}
-		client = probe.client(addr, host)
-		t.Step(stepCertificate, operation.Skipped, "pas encore délivré, attendu avant la bascule DNS")
-		code, err = get(ctx, client, host)
-	case err == nil:
-		t.Step(stepCertificate, operation.OK, "certificat valide pour "+host)
 	}
 	if err != nil {
-		return operation.Outcome{}, noAnswer(t, stepBenign)
+		return operation.Outcome{}, noAnswer(t, stepBenign, "HTTPS")
 	}
-
-	if app.Edge == render.EdgeCloudflare || app.Edge == render.EdgeProxy {
-		if code != http.StatusForbidden {
-			return operation.Outcome{}, checkFailed(t, stepBenign, fmt.Sprintf("HTTP %d sans l'en-tête du proxy, 403 attendu", code))
-		}
-		t.Step(stepBenign, operation.OK, "refusée sans l'en-tête du proxy, comme attendu")
-		t.Step(stepAttack, operation.Skipped, "non vérifiable sans EDGE_SECRET")
-		return operation.Outcome{Details: "conteneur sain, accès direct refusé, attaque canonique non vérifiée"}, nil
-	}
+	t.Step(stepCertificate, operation.OK, "certificat valide pour "+host)
 
 	if code == http.StatusForbidden || code >= http.StatusInternalServerError {
 		return operation.Outcome{}, checkFailed(t, stepBenign, fmt.Sprintf("HTTP %d sur une requête ordinaire", code))
@@ -233,9 +220,9 @@ func (e *Ecritures) runCheck(ctx context.Context, t *operation.Tracker, app inve
 		if err != nil {
 			return operation.Outcome{}, failStep(t, stepAttack, err)
 		}
-		code, err := send(client, req.WithContext(ctx))
+		code, _, err := send(client, req.WithContext(ctx))
 		if err != nil {
-			return operation.Outcome{}, noAnswer(t, stepAttack)
+			return operation.Outcome{}, noAnswer(t, stepAttack, "HTTPS")
 		}
 		if code != http.StatusForbidden {
 			passed = append(passed, fmt.Sprintf("%s (HTTP %d)", v.Name, code))
@@ -248,22 +235,38 @@ func (e *Ecritures) runCheck(ctx context.Context, t *operation.Tracker, app inve
 	return operation.Outcome{Details: "conteneur sain, requête ordinaire admise, attaque canonique bloquée"}, nil
 }
 
-func get(ctx context.Context, client *http.Client, host string) (int, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/", nil)
+// Avant la mise en service, Traefik n'a que la route HTTP de l'app, et le WAF y redirige tout vers
+// HTTPS avant Coraza, attaques comprises.
+func checkDraft(ctx context.Context, t *operation.Tracker, client *http.Client, host string) (operation.Outcome, error) {
+	t.Step(stepCertificate, operation.Skipped, "délivré après la bascule DNS")
+	code, location, err := get(ctx, client, "http://"+host+"/")
 	if err != nil {
-		return 0, err
+		return operation.Outcome{}, noAnswer(t, stepBenign, "HTTP")
+	}
+	if code != http.StatusMovedPermanently || location != "https://"+host+"/" {
+		return operation.Outcome{}, checkFailed(t, stepBenign, fmt.Sprintf("HTTP %d, redirection 301 vers HTTPS attendue", code))
+	}
+	t.Step(stepBenign, operation.OK, "redirigée vers HTTPS par le WAF, comme attendu")
+	t.Step(stepAttack, operation.Skipped, "vérifiable après la mise en service")
+	return operation.Outcome{Details: "conteneur sain, redirection vers HTTPS, certificat et attaque canonique non vérifiés"}, nil
+}
+
+func get(ctx context.Context, client *http.Client, url string) (code int, location string, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, "", err
 	}
 	return send(client, req)
 }
 
-func send(client *http.Client, req *http.Request) (int, error) {
+func send(client *http.Client, req *http.Request) (code int, location string, err error) {
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxSondeBody))
-	return resp.StatusCode, nil
+	return resp.StatusCode, resp.Header.Get("Location"), nil
 }
 
 func checkFailed(t *operation.Tracker, step, message string) error {
@@ -271,8 +274,8 @@ func checkFailed(t *operation.Tracker, step, message string) error {
 	return operation.Upstream(message)
 }
 
-func noAnswer(t *operation.Tracker, step string) error {
-	const message = "la VM n'a pas répondu en HTTPS"
+func noAnswer(t *operation.Tracker, step, scheme string) error {
+	message := "la VM n'a pas répondu en " + scheme
 	t.Step(step, operation.NoResponse, message)
 	return operation.Upstream(message)
 }
