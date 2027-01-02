@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -136,27 +137,91 @@ func HandlerAPI(cfg Config, ecr *Ecritures, journal, audit io.Writer) (http.Hand
 	return h.Routes(), m.Shutdown
 }
 
-// releve reprend les écarts de la page, jamais ses notes : elles citent des
-// adresses et des ressources internes que les équipes n'ont pas à voir.
+// releve range ce qui cite des adresses et des ressources internes dans
+// Details et Fleet, que l'API ne sert qu'à secops.
 func releve(p Page) api.Releve {
-	r := api.Releve{CheckedAt: p.Controle.A, Items: make([]api.Waf, 0, len(p.Apps))}
+	r := api.Releve{CheckedAt: p.Controle.A, Items: make([]api.Waf, 0, len(p.Apps)), Fleet: fleet(p)}
 	for _, a := range p.Apps {
 		w := api.Waf{
 			App: a.Nom, Stage: a.Stage, Live: a.Live, Mode: a.Mode,
 			Hosts:     append([]string{}, a.Hosts...),
 			Gaps:      append([]string{}, a.Ecarts...),
 			Instances: make([]api.Instance, 0, len(a.VMs)),
+			Details:   details(a),
 		}
 		for _, v := range a.VMs {
 			w.Instances = append(w.Instances, api.Instance{VM: v.Nom, Served: v.Servi})
+		}
+		for _, d := range a.DNS {
+			w.DNS = append(w.DNS, api.DNSRecord{Host: d.Host, Type: d.Type, Value: d.Valeur, Cloudflare: d.Cloudflare, State: d.Etat, Valid: !d.KO})
 		}
 		if d := a.Depot; d != nil {
 			w.ParanoiaBlocking, w.ParanoiaDetection, w.Threshold = d.BlockingPL, d.DetectionPL, d.Seuil
 			for _, x := range d.Exclusions {
 				w.Exclusions = append(w.Exclusions, api.Exclusion{Directive: strings.TrimSpace(x.Directive + " " + x.Opts), Reason: x.Raison})
 			}
+			if d.Defaut.Events > 0 || len(d.Zones) > 0 {
+				w.RateLimits = &api.RateLimits{Default: api.RateLimit{Events: d.Defaut.Events, Window: d.Defaut.Window}}
+				for _, z := range d.Zones {
+					w.RateLimits.Zones = append(w.RateLimits.Zones, api.RateZone{Name: z.Name, Paths: z.Paths, Methods: z.Methods, Events: z.Events, Window: z.Window, Reason: z.Reason})
+				}
+			}
 		}
 		r.Items = append(r.Items, w)
 	}
 	return r
+}
+
+var lockAPI = map[string]string{"posée": "set", "non posée": "unset"}
+
+var etapeAPI = map[string]string{etapeOK: "ok", etapeKO: "failed", etapeAttente: "waiting"}
+
+func details(a VueApp) *api.Details {
+	d := &api.Details{Platform: a.Plateforme, ModeUntil: a.Echeance, Lock: cmp.Or(lockAPI[a.Lock], "unknown"), Notes: a.Notes}
+	for _, e := range a.Checklist {
+		d.Checklist = append(d.Checklist, api.Check{Name: e.Nom, Status: cmp.Or(etapeAPI[e.Statut], "unknown"), Detail: e.Detail})
+	}
+	for _, v := range a.VMs {
+		i := api.InstanceDetail{VM: v.Nom, IP: v.IP, Resource: v.Ressource, LogsURL: v.Logs, RefusalsURL: v.Refus, GraphsURL: v.Graphs}
+		if t := v.Trafic; t != nil {
+			i.Traffic = &api.Traffic{Requests: t.Requetes, Status403: t.R403, Status429: t.R429, Status5xx: t.R5xx}
+		}
+		d.Instances = append(d.Instances, i)
+	}
+	if a.Repo == "" {
+		return d
+	}
+	d.Repo = &api.Repo{Name: a.Repo, Branch: a.Branche, Folder: a.Dossier}
+	if v := a.Depot; v != nil {
+		d.Repo.Commit, d.Repo.Lint, d.Repo.Errors = v.Commit, v.Lint, v.Erreurs
+		if v.PR != nil {
+			d.Repo.PullRequest = &api.PullRequest{Number: v.PR.Numero, URL: v.PR.URL, Title: v.PR.Titre, Author: v.PR.Auteur, CommittedAt: v.PR.Date}
+		}
+	}
+	return d
+}
+
+func fleet(p Page) *api.Fleet {
+	f := &api.Fleet{
+		Stages:      append([]string{}, p.Stages...),
+		ReposReadAt: p.DepotsA,
+		Tasks:       make([]api.Task, 0, len(p.Taches)),
+		VMs:         make([]api.VM, 0, len(p.VMs)),
+		OtherGaps:   append([]string{}, p.Autres...),
+		Errors:      append([]string{}, p.Erreurs...),
+	}
+	if p.Controle.Erreur != "" {
+		f.Errors = append(f.Errors, p.Controle.Erreur)
+	}
+	for _, t := range p.Taches {
+		f.Tasks = append(f.Tasks, api.Task{Name: t.Nom, CheckedAt: t.A, Gaps: t.Ecarts, Error: t.Erreur})
+	}
+	for _, v := range p.VMs {
+		vm := api.VM{Name: v.Nom, Stage: v.Stage, IP: v.IP, Base: v.Base, Resources: v.Ressources, Gaps: append([]string{}, v.Ecarts...)}
+		if v.Repartiteur != "aucun" {
+			vm.LoadBalancer = v.Repartiteur
+		}
+		f.VMs = append(f.VMs, vm)
+	}
+	return f
 }

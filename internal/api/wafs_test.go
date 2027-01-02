@@ -90,6 +90,24 @@ func TestWafs(t *testing.T) {
 	}
 }
 
+func TestWafsDetailsReservesASecops(t *testing.T) {
+	for groupe, attendu := range map[string]bool{"secops": true, "alpha-admin": false} {
+		h := handler("incubateur-ademe:" + groupe)
+		h.Wafs = func() (Releve, error) {
+			return Releve{CheckedAt: time.Now(), Fleet: &Fleet{}, Items: []Waf{{App: "alpha-preprod", Details: &Details{}}}}, nil
+		}
+		w := httptest.NewRecorder()
+		h.Routes().ServeHTTP(w, httptest.NewRequest("GET", "/v1/wafs", nil))
+		var r Releve
+		if err := json.Unmarshal(w.Body.Bytes(), &r); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Items) != 1 || (r.Items[0].Details != nil) != attendu || (r.Fleet != nil) != attendu {
+			t.Errorf("%s : %s", groupe, w.Body)
+		}
+	}
+}
+
 func TestWafsPannes(t *testing.T) {
 	casser := map[string]func(*Handler){
 		"alias":    func(h *Handler) { h.Alias = fixe[attribution.Table]{err: errors.New("panne")} },

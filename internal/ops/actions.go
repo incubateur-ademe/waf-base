@@ -19,6 +19,7 @@ import (
 	"github.com/incubateur-ademe/waf-base/internal/inventory"
 	"github.com/incubateur-ademe/waf-base/internal/operation"
 	"github.com/incubateur-ademe/waf-base/internal/provision"
+	"github.com/incubateur-ademe/waf-base/internal/render"
 )
 
 const (
@@ -264,24 +265,79 @@ func checkApp(src SourceAjout) func(context.Context, api.AppCheck) (api.AppCheck
 				res.Messages = append(res.Messages, f.name+" : requis")
 			}
 		}
-		for _, h := range c.Hosts {
-			if h == "" || strings.ContainsFunc(h, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
-				res.Messages = append(res.Messages, "hosts : un nom d'hôte par valeur, sans espace ni virgule")
-				break
-			}
+		if !singleNames(c.Hosts) {
+			res.Messages = append(res.Messages, "hosts : un nom d'hôte par valeur, sans espace ni virgule")
+		}
+		if !singleNames(c.EdgeZones) {
+			res.Messages = append(res.Messages, "edge_zones : une zone par valeur, sans espace ni virgule")
+		}
+		if c.Edge != "" && c.Edge != render.EdgeCloudflare && c.Edge != render.EdgeProxy {
+			res.Messages = append(res.Messages, "edge : cloudflare ou proxy, absent sinon")
+		}
+		if c.HostHeader != "" && c.HostHeader != hostHeaderVisitor && c.HostHeader != hostHeaderAmont {
+			res.Messages = append(res.Messages, "host_header : visitor ou upstream")
 		}
 		if len(res.Messages) > 0 {
 			return res, nil
 		}
 		v := PreparerAjout(raw, platforms, Demande{
 			Nom: c.App, Repo: c.Repo, Branch: c.Branch, Plateforme: c.Platform, Stage: c.Stage, Hosts: strings.Join(c.Hosts, " "),
+			Canonical: c.Canonical, Edge: c.Edge, EdgeZones: strings.Join(c.EdgeZones, " "), HostHeader: c.HostHeader,
 		})
 		res.Messages = append(res.Messages, v.Erreurs...)
 		res.Valid = v.Pret && len(v.Erreurs) == 0
 		if res.Valid {
 			res.Block = &v.Bloc
+			addFollowUp(&res, v)
 		}
 		return res, nil
+	}
+}
+
+func singleNames(values []string) bool {
+	for _, v := range values {
+		if v == "" || strings.ContainsFunc(v, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+			return false
+		}
+	}
+	return true
+}
+
+func addFollowUp(res *api.AppCheckResult, v VueAjout) {
+	res.InventoryURL, res.EnvSuffix, res.NextSteps = v.EditInventaire, v.Suffixe, nextSteps(v)
+	for _, f := range v.Fichiers {
+		res.Files = append(res.Files, api.AppCheckFile{Path: f.Chemin, Content: f.Contenu})
+	}
+	for _, vm := range v.VMs {
+		res.VMs = append(res.VMs, api.AppCheckVM{Name: vm.Nom, IP: vm.IP, Resource: vm.Ressource})
+	}
+	for _, d := range v.DNS {
+		res.DNS = append(res.DNS, api.AppCheckRecord{Host: d.Host, Type: d.Type, Value: d.Valeur, Cloudflare: d.Cloudflare})
+	}
+	for _, e := range v.Changelog {
+		res.Changelog = append(res.Changelog, api.AppCheckEntry{Path: e.Fichier, Text: e.Texte})
+	}
+}
+
+func nextSteps(v VueAjout) []string {
+	upstream := "Saisir la variable d'équipe UPSTREAM_" + v.Suffixe + " dans Coolify (équipe SecOps) : URL de l'origine."
+	switch v.Edge {
+	case render.EdgeProxy:
+		upstream += " Saisir aussi EDGE_SECRET_" + v.Suffixe + " et la transmettre à la startup pour son proxy."
+	case render.EdgeCloudflare:
+		upstream += " EDGE_SECRET_" + v.Suffixe + " est créée par la provision."
+	}
+	lock := "Limiter l'origine aux seules IP des VM WAF, par le moyen de la plateforme " + v.D.Plateforme
+	if v.D.Plateforme == "scalingo" {
+		lock = "Limiter le firewall Scalingo de l'app aux seules IP des VM WAF"
+	}
+	return []string{
+		upstream,
+		"Fusionner la PR d'inventaire, puis provisionner l'app sur chaque VM.",
+		"Déployer l'app sur chaque VM : la provision ne déploie pas.",
+		"Contrôler hors trafic : conteneur sain, mode block, attaque canonique bloquée.",
+		"Poser le DNS, puis passer l'app en live: true par une PR d'inventaire.",
+		lock + ", puis poser LOCK_" + v.Suffixe + ".",
 	}
 }
 

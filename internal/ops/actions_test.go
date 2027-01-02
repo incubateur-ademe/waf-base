@@ -160,15 +160,27 @@ func TestCheckApp(t *testing.T) {
 	if err != nil || !res.Valid || res.Block == nil || !strings.Contains(*res.Block, "exemple") {
 		t.Fatalf("entrée valide : %+v, %v", res, err)
 	}
+	cf := ok
+	cf.Edge, cf.EdgeZones = "cloudflare", []string{"test.fr"}
+	res, err = check(context.Background(), cf)
+	if err != nil || !res.Valid || !strings.Contains(*res.Block, "edge: cloudflare") {
+		t.Fatalf("edge cloudflare : %+v, %v", res, err)
+	}
+	if len(res.Files) != len(kit) || len(res.VMs) == 0 || len(res.DNS) != 1 || len(res.NextSteps) != 6 || len(res.Changelog) != len(res.VMs) {
+		t.Fatalf("suite de l'ajout : %+v", res)
+	}
 	for name, change := range map[string]func(*api.AppCheck){
-		"plateforme absente": func(c *api.AppCheck) { c.Platform = "" },
-		"app déjà présente":  func(c *api.AppCheck) { c.App = "tacct" },
-		"deux hôtes en un":   func(c *api.AppCheck) { c.Hosts = []string{"a.test.fr,b.test.fr"} },
+		"plateforme absente":  func(c *api.AppCheck) { c.Platform = "" },
+		"app déjà présente":   func(c *api.AppCheck) { c.App = "tacct" },
+		"deux hôtes en un":    func(c *api.AppCheck) { c.Hosts = []string{"a.test.fr,b.test.fr"} },
+		"edge inconnu":        func(c *api.AppCheck) { c.Edge = "aucun" },
+		"zones sans edge":     func(c *api.AppCheck) { c.EdgeZones = []string{"test.fr"} },
+		"host_header inconnu": func(c *api.AppCheck) { c.HostHeader = "autre" },
 	} {
 		c := ok
 		change(&c)
 		res, err := check(context.Background(), c)
-		if err != nil || res.Valid || res.Block != nil || len(res.Messages) == 0 {
+		if err != nil || res.Valid || res.Block != nil || res.NextSteps != nil || len(res.Messages) == 0 {
 			t.Errorf("%s : %+v, %v", name, res, err)
 		}
 	}
