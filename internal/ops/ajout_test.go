@@ -1,10 +1,6 @@
 package ops
 
 import (
-	"context"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -106,38 +102,5 @@ func TestKitPasseLeLint(t *testing.T) {
 	}
 	if res := lint.TenantFS(fsys, pol, pl); len(res.Findings) > 0 {
 		t.Fatalf("kit refusé par le lint : %v", res.Findings)
-	}
-}
-
-func TestHandlerAjout(t *testing.T) {
-	raw, platforms := sourceTest(t)
-	h := HandlerConsole(t.TempDir(), func(context.Context) ([]byte, map[string]bool, error) { return raw, platforms, nil }, nil)
-	q := url.Values{"nom": {"<script>x"}, "repo": {"a/b"}, "plateforme": {"scalingo"}, "stage": {"prod"}, "hosts": {"x.ademe.fr"}}
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ajout?"+q.Encode(), nil))
-	body := rec.Body.String()
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "form-action 'self'") {
-		t.Fatalf("HTTP %d, CSP %q", rec.Code, rec.Header().Get("Content-Security-Policy"))
-	}
-	if strings.Contains(body, "<script>") || !strings.Contains(body, "Demande refusée") {
-		t.Fatalf("nom non échappé ou accepté :\n%s", body)
-	}
-	for plateforme, want := range map[string]string{"scalingo": "verrou Scalingo", "vm": "par le moyen de la plateforme <code>vm</code>"} {
-		q := url.Values{"nom": {"mon-app"}, "repo": {"a/b"}, "plateforme": {plateforme}, "stage": {"preprod"}, "hosts": {"x.ademe.fr"}}
-		rec = httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ajout?"+q.Encode(), nil))
-		if !strings.Contains(rec.Body.String(), want) || !strings.Contains(rec.Body.String(), "waf-mon-app-preprod") || !strings.Contains(rec.Body.String(), "<code>scaleway/waf-preprod/CHANGELOG.md</code>") {
-			t.Errorf("%s : page sans %q", plateforme, want)
-		}
-	}
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/ajout", nil))
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("POST : HTTP %d", rec.Code)
-	}
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/autre", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("/autre : HTTP %d", rec.Code)
 	}
 }

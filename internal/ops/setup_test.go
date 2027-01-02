@@ -42,7 +42,7 @@ func run(t *testing.T, e *Ecritures, r operation.Request) (operation.Operation, 
 }
 
 func TestSetUpstream(t *testing.T) {
-	e, _, ecr, _ := ecrituresTest(t)
+	e, _, ecr := ecrituresTest(t)
 	e.Lecture, e.Cfg.Etc = ecr, "../.."
 	m, log := managerTest(e)
 	refused := "https://evil.example.org/secret"
@@ -68,7 +68,7 @@ func TestSetUpstream(t *testing.T) {
 }
 
 func TestLock(t *testing.T) {
-	e, _, ecr, _ := ecrituresTest(t)
+	e, _, ecr := ecrituresTest(t)
 	e.Lecture = ecr
 	m, _ := managerTest(e)
 	for _, target := range []string{"koyo", "brouillon"} {
@@ -143,7 +143,7 @@ func TestCheck(t *testing.T) {
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			e, lec, _, _ := ecrituresTest(t)
+			e, lec, _ := ecrituresTest(t)
 			lec.apps = append(lec.apps, coolify.AppSummary{UUID: "uuid-brouillon", Name: "waf-brouillon-preprod"})
 			if lec.status = c.status; lec.status == "" {
 				lec.status = "running:healthy"

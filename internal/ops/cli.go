@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -24,9 +25,9 @@ const Usage = `wafgen ops [controle | audit | certificats | github | cloudflare 
   certificats      copie d'acme.json et poussées prévues, à blanc : rien n'est poussé ; pas de pulse
   github           un audit GitHub, en lecture ; pas de pulse
   cloudflare       un audit Cloudflare, en lecture ; pas de pulse
-  status           page de statut HTML sur la sortie, depuis l'état, waf.json et les variables
-                   d'équipe ; la boucle l'écrit dans WAF_OPS_STATE/index.html après chaque audit,
-                   et la sert sur WAF_OPS_STATUT_ADDR si elle est posée
+  status           relevé JSON des WAF sur la sortie, depuis l'état, waf.json et les
+                   variables d'équipe ; la boucle l'écrit dans WAF_OPS_STATE/wafs.json après
+                   chaque audit, et l'API le sert sur GET /v1/wafs
   fgp-scopes       demandes de blobs d'API de lecture, une par région, au format de /api/generate de FGP
 
 Contrôle : pour chaque app live et Scalingo des stages traités, règles du
@@ -48,11 +49,8 @@ quotidienne d'acme.json des VM de WAF_OPS_ACME_VMS, celles qui émettent les
 certificats, et poussée des certificats sur Scalingo (WAF_OPS_ACME_SSH_KEY,
 WAF_OPS_ACME_KNOWN_HOSTS, WAF_OPS_ACME_VMS, WAF_OPS_FGP_ECRITURE ; à blanc tant
 que WAF_OPS_CERTS_POUSSEE ne vaut pas « oui ») ; audit GitHub horaire (WAF_OPS_GITHUB_APP_ID, WAF_OPS_GITHUB_APP_KEY) ;
-audit Cloudflare horaire (CLOUDFLARE_API_TOKEN) ; page de statut servie en
-HTTP sur WAF_OPS_STATUT_ADDR (« :3000 »), avec WAF_OPS_STATUT_URL, son URL
-publique derrière le forward-auth : chaque contrôle la demande sans session,
-et une réponse 2xx est un écart. Une config incomplète n'est
-pas lancée et chaque pulse le dit, sans arrêter les autres contrôles.
+audit Cloudflare horaire (CLOUDFLARE_API_TOKEN). Une config
+incomplète n'est pas lancée et chaque pulse le dit, sans arrêter les autres contrôles.
 
 Environnement : COOLIFY_URL, COOLIFY_TOKEN (read:sensitive, pour UPSTREAM_<APP>),
 WAF_OPS_STAGES (prod, preprod, ou les deux séparés par une virgule),
@@ -127,7 +125,9 @@ func Main(ctx context.Context, args []string, getenv func(string) string, stdout
 		if err != nil {
 			return err
 		}
-		return RenderStatut(stdout, p)
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(releve(p))
 	}
 	if mode == ModeControle {
 		var r Rapport
@@ -198,15 +198,14 @@ func Main(ctx context.Context, args []string, getenv func(string) string, stdout
 		l.Printf("%s : configuration : %s", nom, cfg.Opt.Erreurs[nom])
 	}
 	var ecr *Ecritures
-	if cfg.Opt.StatutAddr != "" || cfg.Opt.API != nil {
+	if cfg.Opt.API != nil {
 		var err error
-		ecr, err = NouvellesEcritures(cfg, getenv, stdout)
+		ecr, err = NouvellesEcritures(cfg, getenv)
 		switch {
 		case err != nil:
 			l.Printf("écritures non servies : %v", err)
 			ecr = nil
 		case ecr != nil:
-			cfg.Ecritures = true
 			ecr.Refresh = func(ctx context.Context) {
 				ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
 				defer cancel()
@@ -214,11 +213,8 @@ func Main(ctx context.Context, args []string, getenv func(string) string, stdout
 					l.Printf("relevé non régénéré après une écriture : %v", err)
 				}
 			}
-			l.Printf("écritures Provision et Déployer servies")
+			l.Printf("écritures servies")
 		}
-	}
-	if cfg.Opt.StatutAddr != "" {
-		go ServirStatut(ctx, cfg.Opt.StatutAddr, HandlerConsole(cfg.State, SourceConfig(cfg), ecr), l.Printf)
 	}
 	if cfg.Opt.API != nil {
 		h, stop := HandlerAPI(cfg, ecr, stderr, stdout)

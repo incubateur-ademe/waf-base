@@ -57,7 +57,7 @@ func TestRepartiteur(t *testing.T) {
 
 	v := vuesDNS(app, dnsAPoser(inv, inventory.StageProd), nil, false)
 	if len(v) != 3 || v[0].Valeur != "78.232.40.107" {
-		t.Fatalf("DNS à poser sur la page de statut : %+v", v)
+		t.Fatalf("DNS à poser : %+v", v)
 	}
 }
 

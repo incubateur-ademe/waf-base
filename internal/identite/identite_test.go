@@ -54,14 +54,14 @@ func requete(cookie, entete string) *http.Request {
 
 func TestSessionValide(t *testing.T) {
 	v, appels, recu := banc(t)
-	u, err := v.Operateur(context.Background(), requete("autre=x; _oauth2_proxy_ops=bon; _oauth2_proxy_gh=y", ""))
-	if err != nil || u != "alice" {
+	u, err := v.Lire(context.Background(), requete("autre=x; _oauth2_proxy_ops=bon; _oauth2_proxy_gh=y", ""))
+	if err != nil || u.User != "alice" {
 		t.Fatal(u, err)
 	}
 	if *recu != "_oauth2_proxy_ops=bon" {
 		t.Fatalf("cookies transmis : %q", *recu)
 	}
-	v.Operateur(context.Background(), requete("_oauth2_proxy_ops=bon", ""))
+	v.Lire(context.Background(), requete("_oauth2_proxy_ops=bon", ""))
 	if appels.Load() != 1 {
 		t.Fatalf("%d appels, cache inopérant", appels.Load())
 	}
@@ -69,17 +69,17 @@ func TestSessionValide(t *testing.T) {
 
 func TestCookieDecoupe(t *testing.T) {
 	v, _, _ := banc(t)
-	if u, err := v.Operateur(context.Background(), requete("_oauth2_proxy_ops_0=morceau; _oauth2_proxy_ops_1=suite; _oauth2_proxy_ops_x=z", "")); err != nil || u != "alice" {
+	if u, err := v.Lire(context.Background(), requete("_oauth2_proxy_ops_0=morceau; _oauth2_proxy_ops_1=suite; _oauth2_proxy_ops_x=z", "")); err != nil || u.User != "alice" {
 		t.Fatal(u, err)
 	}
 }
 
 func TestEnteteForgeSansCookie(t *testing.T) {
 	v, appels, _ := banc(t)
-	if _, err := v.Operateur(context.Background(), requete("", "alice")); !errors.Is(err, ErrNonConnecte) || appels.Load() != 0 {
+	if _, err := v.Lire(context.Background(), requete("", "alice")); !errors.Is(err, ErrNonConnecte) || appels.Load() != 0 {
 		t.Fatal(err)
 	}
-	if _, err := v.Operateur(context.Background(), requete("_oauth2_proxy_ops=faux", "alice")); !errors.Is(err, ErrNonConnecte) {
+	if _, err := v.Lire(context.Background(), requete("_oauth2_proxy_ops=faux", "alice")); !errors.Is(err, ErrNonConnecte) {
 		t.Fatal(err)
 	}
 }
@@ -87,7 +87,7 @@ func TestEnteteForgeSansCookie(t *testing.T) {
 func TestReponsesAnormales(t *testing.T) {
 	v, _, _ := banc(t)
 	for _, c := range []string{"_oauth2_proxy_ops=bizarre", "_oauth2_proxy_ops=panne"} {
-		if _, err := v.Operateur(context.Background(), requete(c, "")); err == nil || errors.Is(err, ErrNonConnecte) {
+		if _, err := v.Lire(context.Background(), requete(c, "")); err == nil || errors.Is(err, ErrNonConnecte) {
 			t.Errorf("%s : %v", c, err)
 		}
 	}
@@ -96,9 +96,9 @@ func TestReponsesAnormales(t *testing.T) {
 func TestExpirationDuCache(t *testing.T) {
 	v, appels, _ := banc(t)
 	now := v.Maintenant()
-	v.Operateur(context.Background(), requete("_oauth2_proxy_ops=bon", ""))
+	v.Lire(context.Background(), requete("_oauth2_proxy_ops=bon", ""))
 	v.Maintenant = func() time.Time { return now.Add(2 * time.Minute) }
-	v.Operateur(context.Background(), requete("_oauth2_proxy_ops=bon", ""))
+	v.Lire(context.Background(), requete("_oauth2_proxy_ops=bon", ""))
 	if appels.Load() != 2 {
 		t.Fatalf("%d appels", appels.Load())
 	}

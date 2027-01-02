@@ -1,16 +1,11 @@
 package ops
 
 import (
-	"bytes"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
-	"io"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -31,30 +26,10 @@ import (
 
 const (
 	depotsFile = "waf.json"
-	indexFile  = "index.html"
-	// La page attend la pile d'observabilité (lot 7) pour les colonnes servies
+	// Le relevé attend la pile d'observabilité (lot 7) pour les colonnes servies
 	// par les VM : révision, digest, mode et détection forcée vus côté VM.
 	attendObs = "attend la pile obs"
 )
-
-//go:embed statut.html
-var statutHTML string
-
-var statutTmpl = template.Must(template.New("statut").Funcs(template.FuncMap{
-	"date": func(t time.Time) string {
-		if t.IsZero() {
-			return "jamais"
-		}
-		return t.UTC().Format("2006-01-02 15:04 UTC")
-	},
-	"part": func(n, total int) string {
-		if total == 0 {
-			return ""
-		}
-		return fmt.Sprintf(" (%.1f %%)", 100*float64(n)/float64(total))
-	},
-	"court": court,
-}).Parse(statutHTML))
 
 // Depots est waf.json : le dossier waf/ de chaque app, lu par le dernier
 // audit GitHub de la boucle.
@@ -121,7 +96,6 @@ type VueApp struct {
 
 type VueVM struct {
 	Nom, IP, Servi, Ressource, Logs, Refus, Graphs string
-	Provision, Deployer                            string
 	Trafic                                         *Chiffres
 }
 
@@ -146,7 +120,7 @@ type Exclusion struct {
 	Raison    string
 }
 
-// Statut assemble la page de statut depuis l'état de la boucle, waf.json et
+// Statut assemble l'état des WAF depuis l'état de la boucle, waf.json et
 // les variables d'équipe. Il ne fait que lire.
 func Statut(ctx context.Context, cfg Config, d Deps, e Etat) (Page, error) {
 	p := Page{A: d.Now().UTC(), Stages: cfg.StageList(), Controle: e.Controle}
@@ -219,10 +193,6 @@ func Statut(ctx context.Context, cfg Config, d Deps, e Etat) (Page, error) {
 				vv := vueVM(a, vm)
 				if c, ok := trafic[vv.Ressource]; ok {
 					vv.Trafic = &c
-				}
-				if cfg.Ecritures {
-					q := url.Values{"app": {a.Name}, "vm": {vm.Name}}.Encode()
-					vv.Provision, vv.Deployer = "provision?"+q, "deployer?"+q
 				}
 				v.VMs = append(v.VMs, vv)
 			}
@@ -343,15 +313,11 @@ func resume(dep ghaudit.Depot, pol *policy.Policy, pl map[int]int) *VueDepot {
 	return v
 }
 
-func RenderStatut(w io.Writer, p Page) error {
-	return statutTmpl.Execute(w, p)
-}
-
 // statutMu couvre la lecture et l'écriture : sans lui, une régénération commencée
 // avant une écriture remplacerait un relevé plus récent.
 var statutMu sync.Mutex
 
-// ecrireStatut régénère index.html et wafs.json dans le dossier d'état.
+// ecrireStatut régénère wafs.json dans le dossier d'état.
 func ecrireStatut(ctx context.Context, cfg Config, d Deps, e Etat) error {
 	statutMu.Lock()
 	defer statutMu.Unlock()
@@ -375,16 +341,9 @@ func genererStatut(ctx context.Context, cfg Config, d Deps, e Etat) error {
 	if err != nil {
 		return err
 	}
-	var b bytes.Buffer
-	if err := RenderStatut(&b, p); err != nil {
-		return err
-	}
 	j, err := json.Marshal(releve(p))
 	if err != nil {
 		return err
 	}
-	return errors.Join(
-		writeAtomic(filepath.Join(cfg.State, indexFile), b.Bytes(), 0o600),
-		writeAtomic(filepath.Join(cfg.State, wafsFile), j, 0o600),
-	)
+	return writeAtomic(filepath.Join(cfg.State, wafsFile), j, 0o600)
 }
