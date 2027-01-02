@@ -68,11 +68,6 @@ func estNombre(s string) bool {
 	return true
 }
 
-func (v *Verificateur) Operateur(ctx context.Context, r *http.Request) (string, error) {
-	id, err := v.Lire(ctx, r)
-	return id.User, err
-}
-
 func (v *Verificateur) Lire(ctx context.Context, r *http.Request) (Identite, error) {
 	c := v.cookies(r)
 	if c == "" {

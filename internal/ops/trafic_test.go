@@ -1,7 +1,6 @@
 package ops
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -87,14 +86,17 @@ func TestStatutTrafic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var b bytes.Buffer
-	if err := RenderStatut(&b, p); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"1000 requêtes", "403 : 50 (5.0 %)", `<span class="ko">5xx : 2 (0.2 %)</span>`, "pas de données"} {
-		if !strings.Contains(b.String(), want) {
-			t.Errorf("page sans %q", want)
+	lus := map[string]*Chiffres{}
+	for _, a := range p.Apps {
+		for _, v := range a.VMs {
+			lus[a.Nom] = v.Trafic
 		}
+	}
+	if c := lus["waf-pilote"]; c == nil || *c != (Chiffres{Requetes: 1000, R403: 50, R5xx: 2}) {
+		t.Errorf("trafic de waf-pilote : %+v", c)
+	}
+	if c, ok := lus["koyo"]; !ok || c != nil {
+		t.Errorf("trafic de koyo sans mesure : %+v, présent %v", c, ok)
 	}
 
 	d.Trafic = fakeTrafic{err: errors.New("Prometheus : HTTP 503")}

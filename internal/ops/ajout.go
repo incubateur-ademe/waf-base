@@ -6,8 +6,6 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"html/template"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -21,7 +19,6 @@ import (
 )
 
 const (
-	ajoutCSP          = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 	editInventaire    = "https://github.com/incubateur-ademe/waf-base/edit/main/inventaire.yaml"
 	maxChampAjout     = 2000
 	hostHeaderAmont   = "upstream"
@@ -41,11 +38,6 @@ var kit = []struct{ Chemin, Fichier string }{
 	{"waf/coraza/after.conf", "after.conf"},
 	{".github/workflows/waf-lint.yml", "waf-lint.yml"},
 }
-
-//go:embed ajout.html
-var ajoutHTML string
-
-var ajoutTmpl = template.Must(template.New("ajout").Parse(ajoutHTML))
 
 // Demande : le formulaire d'ajout, tel que saisi.
 type Demande struct {
@@ -261,41 +253,4 @@ func source(cfg Config, cache bool) SourceAjout {
 		}
 		return b, platforms, nil
 	}
-}
-
-// HandlerAjout sert le formulaire d'ajout en GET. Il ne fait que lire.
-func HandlerAjout(src SourceAjout) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("Cache-Control", "no-store")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Content-Security-Policy", ajoutCSP)
-		h.Set("Referrer-Policy", "no-referrer")
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			h.Set("Allow", "GET, HEAD")
-			http.Error(w, "méthode non permise", http.StatusMethodNotAllowed)
-			return
-		}
-		raw, platforms, err := src(r.Context())
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusServiceUnavailable)
-			return
-		}
-		q := r.URL.Query()
-		d := Demande{
-			Nom: q.Get("nom"), Repo: q.Get("repo"), Plateforme: q.Get("plateforme"), Stage: q.Get("stage"),
-			Hosts: q.Get("hosts"), Canonical: q.Get("canonical"), Edge: q.Get("edge"), EdgeZones: q.Get("edge_zones"),
-			HostHeader: q.Get("host_header"),
-		}
-		var b bytes.Buffer
-		if err := ajoutTmpl.Execute(&b, PreparerAjout(raw, platforms, d)); err != nil {
-			http.Error(w, "page non rendue", http.StatusInternalServerError)
-			return
-		}
-		h.Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		if r.Method == http.MethodGet {
-			_, _ = w.Write(b.Bytes())
-		}
-	})
 }

@@ -381,7 +381,7 @@ func (o *Runner) Passage(ctx context.Context) {
 		sctx, scancel := context.WithTimeout(ctx, runTimeout)
 		defer scancel()
 		if serr := ecrireStatut(sctx, o.Cfg, o.Deps, *o.etat); serr != nil {
-			logf("page de statut non écrite : %v", serr)
+			logf("relevé des WAF non écrit : %v", serr)
 			return
 		}
 		if inventaire == o.etat.Inventaire {

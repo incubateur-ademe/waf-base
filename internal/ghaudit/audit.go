@@ -131,8 +131,8 @@ func (a *auditor) ecart(label, format string, args ...any) {
 	a.ecarts = append(a.ecarts, label+" : "+fmt.Sprintf(format, args...))
 }
 
-// illisible est l'écart qui empêche de lire waf/ : la liste des étapes de la
-// page de statut le reprend.
+// illisible est l'écart qui empêche de lire waf/ : la liste des étapes de
+// mise en service le reprend.
 func (a *auditor) illisible(t target, format string, args ...any) {
 	a.ecart(t.repo, format, args...)
 	a.depot(t).erreur(format, args...)

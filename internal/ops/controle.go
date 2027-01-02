@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -48,7 +47,6 @@ type Deps struct {
 	Domaines   certs.Lecteur
 	Cloudflare cloudflare.Reader
 	Trafic     Trafic
-	HTTP       *http.Client
 	Now        func() time.Time
 }
 
@@ -200,9 +198,6 @@ func fgpProblem(err error) string {
 // le nom Scalingo de l'app : un host rattaché ailleurs ne capte rien.
 func Controle(ctx context.Context, cfg Config, d Deps) (Rapport, error) {
 	var r Rapport
-	if cfg.Opt.StatutURL != "" {
-		GardeStatut(ctx, d.HTTP, cfg.Opt.StatutURL, &r)
-	}
 	inv, err := loadInventory(ctx, cfg, d.Now(), &r)
 	if err != nil {
 		return r, err

@@ -55,7 +55,7 @@ func finish(t *testing.T, m *operation.Manager, id string) operation.Operation {
 }
 
 func TestDeployAction(t *testing.T) {
-	e, _, ecr, _ := ecrituresTest(t)
+	e, _, ecr := ecrituresTest(t)
 	m, _ := managerTest(e)
 	ctx := context.Background()
 	r := request(actionDeploy, `{"vm":"1","force":true}`)
@@ -87,7 +87,7 @@ func TestDeployAction(t *testing.T) {
 }
 
 func TestActionParams(t *testing.T) {
-	e, _, _, _ := ecrituresTest(t)
+	e, _, _ := ecrituresTest(t)
 	m, _ := managerTest(e)
 	for _, r := range []operation.Request{
 		request(actionDeploy, `{"vm":"1"}`),
@@ -102,7 +102,7 @@ func TestActionParams(t *testing.T) {
 }
 
 func TestProvisionAction(t *testing.T) {
-	e, _, _, _ := ecrituresTest(t)
+	e, _, _ := ecrituresTest(t)
 	m, log := managerTest(e)
 	ctx := context.Background()
 	const value = "valeur-confidentielle"
@@ -153,7 +153,7 @@ func TestProvisionAction(t *testing.T) {
 }
 
 func TestCheckApp(t *testing.T) {
-	e, _, _, _ := ecrituresTest(t)
+	e, _, _ := ecrituresTest(t)
 	check := checkApp(e.Source)
 	ok := api.AppCheck{App: "exemple", Stage: "preprod", Repo: "incubateur-ademe/exemple", Branch: "main", Platform: "scalingo", Hosts: []string{"exemple.test.fr"}}
 	res, err := check(context.Background(), ok)

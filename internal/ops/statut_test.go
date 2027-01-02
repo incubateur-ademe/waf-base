@@ -1,7 +1,6 @@
 package ops
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -73,32 +72,6 @@ func TestStatutPage(t *testing.T) {
 	if dv == nil || len(dv.Zones) != 1 || dv.Zones[0].Name != "tuiles" || len(dv.Exclusions) != 3 || !strings.Contains(dv.Exclusions[2].Raison, "ProConnect") {
 		t.Fatalf("dépôt : %+v", dv)
 	}
-	var b bytes.Buffer
-	if err := RenderStatut(&b, p); err != nil {
-		t.Fatal(err)
-	}
-	h := b.String()
-	for _, want := range []string{
-		`href="https://github.com/incubateur-ademe/waf-pilote/pull/42"`,
-		"&lt;script&gt;alert(1)&lt;/script&gt;",
-		"force jusqu'au 2026-12-02 12:00 UTC",
-		"attend la pile obs",
-		"aaaaaaaaaaaa",
-		"<code>waf-waf-pilote-preprod</code>",
-		`href="https://grafana.incubateur.ademe.fr/d/waf/waf?var-app=waf-waf-pilote-preprod&amp;var-vm=waf-preprod"`,
-		"<code>waf-pilote.incubateur.ademe.dev</code></td><td>A</td><td><code>78.232.51.183</code>",
-		"pas encore audité",
-		"<h3>Mise en service</h3>",
-		"<h2>VM</h2>",
-		"<td>Ressource waf-waf-pilote-preprod</td>",
-	} {
-		if !strings.Contains(h, want) {
-			t.Errorf("page sans %q", want)
-		}
-	}
-	if strings.Contains(h, "<script>") {
-		t.Error("titre de PR non échappé")
-	}
 }
 
 func TestStatutSansCoolifyNiDepots(t *testing.T) {
@@ -114,9 +87,6 @@ func TestStatutSansCoolifyNiDepots(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(p.Erreurs, "\n"), "mode et LOCK inconnus") {
 		t.Fatalf("erreurs : %q", p.Erreurs)
-	}
-	if err := RenderStatut(&bytes.Buffer{}, p); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -148,18 +118,11 @@ func TestStatutEcritParLaBoucle(t *testing.T) {
 	}}
 	o := &Runner{Cfg: cfg, Deps: d, Pulse: &fakePulse{}, Logf: t.Logf}
 	o.Passage(context.Background())
-	if _, err := os.Stat(filepath.Join(cfg.State, indexFile)); err == nil {
-		t.Fatal("index.html écrit sans audit")
+	if _, err := os.Stat(filepath.Join(cfg.State, wafsFile)); err == nil {
+		t.Fatal("relevé écrit sans audit")
 	}
 	o.Taches = []Tache{audit}
 	o.Passage(context.Background())
-	b, err := os.ReadFile(filepath.Join(cfg.State, indexFile))
-	if err != nil {
-		t.Fatalf("index.html absent après l'audit : %v", err)
-	}
-	if !strings.Contains(string(b), "audit : waf-pilote : règle du firewall retirée") {
-		t.Fatal("page sans l'écart de l'audit")
-	}
 	r, err := api.LireReleve(filepath.Join(cfg.State, wafsFile))
 	if err != nil || len(r.Items) == 0 {
 		t.Fatalf("relevé des WAF après l'audit : %+v, %v", r, err)
@@ -198,26 +161,5 @@ func TestStatutReecritQuandLInventaireChange(t *testing.T) {
 	}
 	if audits != 1 {
 		t.Fatalf("audit lancé %d fois", audits)
-	}
-}
-
-func TestStatutLiensEcritures(t *testing.T) {
-	cfg := testCfg(t)
-	d, _ := pilotDeps(t)
-	d.Coolify = fakeTeam{err: context.DeadlineExceeded}
-	for _, actif := range []bool{false, true} {
-		cfg.Ecritures = actif
-		p, err := Statut(context.Background(), cfg, d, Etat{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var b bytes.Buffer
-		if err := RenderStatut(&b, p); err != nil {
-			t.Fatal(err)
-		}
-		lien := strings.Contains(b.String(), `href="provision?app=waf-pilote&amp;vm=preprod"`) && strings.Contains(b.String(), `href="deployer?app=waf-pilote&amp;vm=preprod"`)
-		if lien != actif {
-			t.Fatalf("écritures %v : liens %v", actif, lien)
-		}
 	}
 }
