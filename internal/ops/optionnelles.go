@@ -241,7 +241,8 @@ func CopieCertificats(ctx context.Context, cfg Config, d Deps, aBlanc bool) (Rap
 }
 
 // GitHub est l'audit horaire du lot 6 sur les repos des apps live des stages
-// traités. Il ne fait que lire.
+// traités. Le waf/ des autres apps est lu aussi, sans écart. Il ne fait que
+// lire.
 func GitHub(ctx context.Context, cfg Config, d Deps) (Rapport, error) {
 	r, _, err := gitHub(ctx, cfg, d)
 	return r, err
@@ -263,7 +264,47 @@ func gitHub(ctx context.Context, cfg Config, d Deps) (Rapport, map[string]ghaudi
 	ecarts, notes, depots, err := ghAudit(ctx, *cfg.Opt.GitHub, apps)
 	r.Ecarts = append(r.Ecarts, ecarts...)
 	r.Notes = append(r.Notes, notes...)
-	return r, depots, err
+	if err != nil {
+		return r, depots, err
+	}
+	horsService, suite := depotsHorsService(ctx, cfg, inv)
+	r.Notes = append(r.Notes, suite...)
+	for app, dep := range horsService {
+		if depots == nil {
+			depots = map[string]ghaudit.Depot{}
+		}
+		depots[app] = dep
+	}
+	return r, depots, nil
+}
+
+// depotsHorsService lit le waf/ des apps pas encore en service, pour leur liste
+// d'étapes. Un repo en préparation ne passe pas la tâche en écart ni en échec,
+// même si sa lecture prend tout le délai accordé : tout y est une note.
+func depotsHorsService(ctx context.Context, cfg Config, inv inventory.Inventory) (map[string]ghaudit.Depot, []string) {
+	var apps []inventory.App
+	for _, a := range appsDesStages(inv, cfg) {
+		if !a.Live && a.Repo != "" {
+			apps = append(apps, a)
+		}
+	}
+	if len(apps) == 0 {
+		return nil, nil
+	}
+	if fin, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Until(fin)/2)
+		defer cancel()
+	}
+	ecarts, _, depots, err := ghAudit(ctx, *cfg.Opt.GitHub, apps)
+	var notes []string
+	for _, e := range ecarts {
+		notes = append(notes, "hors service, "+e)
+	}
+	if err != nil {
+		notes = append(notes, fmt.Sprintf("apps hors service non lues : %v", err))
+	}
+	return depots, notes
 }
 
 // Cloudflare est l'audit horaire du lot 5 : règle waf-edge-<app> des apps

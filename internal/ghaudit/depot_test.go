@@ -102,7 +102,7 @@ func TestDepotAbsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := depots["app0"]
-	if d.PR != nil || len(d.Fichiers) > 0 {
+	if d.PR != nil || len(d.Fichiers) > 0 || len(d.Erreurs) != 1 || d.Erreurs[0] != "waf/ absent de main" {
 		t.Errorf("dépôt %+v", d)
 	}
 	for _, c := range f.calls {
