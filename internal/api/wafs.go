@@ -14,6 +14,7 @@ import (
 type Releve struct {
 	CheckedAt time.Time `json:"checked_at"`
 	Items     []Waf     `json:"items"`
+	Fleet     *Fleet    `json:"fleet,omitempty"`
 }
 
 type Waf struct {
@@ -27,8 +28,118 @@ type Waf struct {
 	ParanoiaDetection int         `json:"paranoia_detection,omitempty"`
 	Threshold         int         `json:"threshold,omitempty"`
 	Exclusions        []Exclusion `json:"exclusions,omitempty"`
+	RateLimits        *RateLimits `json:"rate_limits,omitempty"`
+	DNS               []DNSRecord `json:"dns,omitempty"`
 	Instances         []Instance  `json:"instances"`
 	Gaps              []string    `json:"gaps"`
+	Details           *Details    `json:"details,omitempty"`
+}
+
+type RateLimits struct {
+	Default RateLimit  `json:"default"`
+	Zones   []RateZone `json:"zones,omitempty"`
+}
+
+type RateLimit struct {
+	Events int    `json:"events"`
+	Window string `json:"window"`
+}
+
+type RateZone struct {
+	Name    string   `json:"name"`
+	Paths   []string `json:"paths"`
+	Methods []string `json:"methods,omitempty"`
+	Events  int      `json:"events"`
+	Window  string   `json:"window"`
+	Reason  string   `json:"reason"`
+}
+
+type DNSRecord struct {
+	Host       string `json:"host"`
+	Type       string `json:"type"`
+	Value      string `json:"value"`
+	Cloudflare string `json:"cloudflare"`
+	State      string `json:"state"`
+	Valid      bool   `json:"valid"`
+}
+
+// Details cite des adresses et des ressources internes : réservé à secops.
+type Details struct {
+	Platform  string           `json:"platform"`
+	ModeUntil time.Time        `json:"mode_until,omitzero"`
+	Lock      string           `json:"lock"`
+	Checklist []Check          `json:"checklist,omitempty"`
+	Instances []InstanceDetail `json:"instances,omitempty"`
+	Repo      *Repo            `json:"repo,omitempty"`
+	Notes     []string         `json:"notes,omitempty"`
+}
+
+type Check struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
+}
+
+type InstanceDetail struct {
+	VM          string   `json:"vm"`
+	IP          string   `json:"ip"`
+	Resource    string   `json:"resource"`
+	LogsURL     string   `json:"logs_url,omitempty"`
+	RefusalsURL string   `json:"refusals_url,omitempty"`
+	GraphsURL   string   `json:"graphs_url,omitempty"`
+	Traffic     *Traffic `json:"traffic_24h,omitempty"`
+}
+
+type Traffic struct {
+	Requests  int `json:"requests"`
+	Status403 int `json:"status_403"`
+	Status429 int `json:"status_429"`
+	Status5xx int `json:"status_5xx"`
+}
+
+type Repo struct {
+	Name        string       `json:"name"`
+	Branch      string       `json:"branch"`
+	Folder      string       `json:"folder"`
+	Commit      string       `json:"commit,omitempty"`
+	PullRequest *PullRequest `json:"pull_request,omitempty"`
+	Lint        []string     `json:"lint,omitempty"`
+	Errors      []string     `json:"errors,omitempty"`
+}
+
+type PullRequest struct {
+	Number      int       `json:"number,omitempty"`
+	URL         string    `json:"url,omitempty"`
+	Title       string    `json:"title"`
+	Author      string    `json:"author"`
+	CommittedAt time.Time `json:"committed_at,omitzero"`
+}
+
+// Fleet décrit les VM et le contrôle lui-même : réservé à secops.
+type Fleet struct {
+	Stages      []string  `json:"stages"`
+	ReposReadAt time.Time `json:"repos_read_at,omitzero"`
+	Tasks       []Task    `json:"tasks"`
+	VMs         []VM      `json:"vms"`
+	OtherGaps   []string  `json:"other_gaps"`
+	Errors      []string  `json:"errors"`
+}
+
+type Task struct {
+	Name      string    `json:"name"`
+	CheckedAt time.Time `json:"checked_at,omitzero"`
+	Gaps      int       `json:"gaps"`
+	Error     string    `json:"error,omitempty"`
+}
+
+type VM struct {
+	Name         string   `json:"name"`
+	Stage        string   `json:"stage"`
+	IP           string   `json:"ip"`
+	Base         string   `json:"base"`
+	LoadBalancer string   `json:"load_balancer,omitempty"`
+	Resources    int      `json:"resources"`
+	Gaps         []string `json:"gaps"`
 }
 
 type Exclusion struct {
@@ -80,8 +191,15 @@ func (h *Handler) wafs(w http.ResponseWriter, r *http.Request, m moi) {
 			continue
 		}
 		a.Startup = startup
+		if m.Role != RoleSecops {
+			a.Details = nil
+		}
 		items = append(items, a)
 	}
 	slices.SortStableFunc(items, func(a, b Waf) int { return strings.Compare(a.App, b.App) })
-	h.ecrire(w, http.StatusOK, "application/json", Releve{CheckedAt: releve.CheckedAt.UTC(), Items: items})
+	reponse := Releve{CheckedAt: releve.CheckedAt.UTC(), Items: items}
+	if m.Role == RoleSecops {
+		reponse.Fleet = releve.Fleet
+	}
+	h.ecrire(w, http.StatusOK, "application/json", reponse)
 }

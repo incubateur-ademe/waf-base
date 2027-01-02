@@ -2,6 +2,7 @@ package ops
 
 import (
 	"encoding/json"
+	"github.com/incubateur-ademe/waf-base/internal/tenant"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -54,20 +55,36 @@ func TestChargerAPI(t *testing.T) {
 
 func TestReleve(t *testing.T) {
 	a := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
-	p := Page{Controle: EtatControle{A: a}, Apps: []VueApp{
-		{Nom: "alpha", Stage: "prod", Live: true, Mode: "enforce", Hosts: []string{"alpha.test"},
-			VMs: []VueVM{{Nom: "waf-1", IP: "192.0.2.7", Servi: "v2"}}, Ecarts: []string{"écart"}, Notes: []string{"note interne"},
-			Depot: &VueDepot{BlockingPL: 1, DetectionPL: 2, Seuil: 5, Exclusions: []Exclusion{{Directive: "SecRuleRemoveById", Opts: "942100", Raison: "faux positif"}}}},
-		{Nom: "beta", Stage: "preprod"},
-	}}
+	p := Page{
+		Controle: EtatControle{A: a}, Stages: []string{"prod"},
+		Taches: []VueTache{{Nom: "audit", A: a, Ecarts: 1}},
+		VMs:    []LigneVM{{Nom: "waf-1", Stage: "prod", IP: "192.0.2.7", Base: "v2", Repartiteur: "192.0.2.9", Ressources: 1}},
+		Autres: []string{"écart de VM"},
+		Apps: []VueApp{
+			{Nom: "alpha", Stage: "prod", Plateforme: "scalingo", Repo: "org/alpha", Branche: "main", Dossier: "waf", Live: true, Mode: "enforce", Lock: "posée", Hosts: []string{"alpha.test"},
+				VMs:    []VueVM{{Nom: "waf-1", IP: "192.0.2.7", Servi: "v2", Ressource: "waf-alpha", Trafic: &Chiffres{Requetes: 9, R403: 1}}},
+				Ecarts: []string{"écart"}, Notes: []string{"note interne"},
+				DNS:       []VueDNS{{Host: "alpha.test", Type: "A", Valeur: "192.0.2.1", Cloudflare: "non", Etat: "pointe ailleurs", KO: true}},
+				Checklist: []Etape{{Nom: "DNS", Statut: etapeKO, Detail: "à changer"}},
+				Depot: &VueDepot{Commit: "abc", BlockingPL: 1, DetectionPL: 2, Seuil: 5, Defaut: tenant.Default{Events: 300, Window: "1m"},
+					Exclusions: []Exclusion{{Directive: "SecRuleRemoveById", Opts: "942100", Raison: "faux positif"}}}},
+			{Nom: "beta", Stage: "preprod"},
+		}}
 	b, err := json.Marshal(releve(p))
 	if err != nil {
 		t.Fatal(err)
 	}
 	const attendu = `{"checked_at":"2026-12-30T10:00:00Z","items":[` +
 		`{"app":"alpha","startup":null,"stage":"prod","hosts":["alpha.test"],"live":true,"mode":"enforce","paranoia_blocking":1,"paranoia_detection":2,"threshold":5,` +
-		`"exclusions":[{"directive":"SecRuleRemoveById 942100","reason":"faux positif"}],"instances":[{"vm":"waf-1","served":"v2"}],"gaps":["écart"]},` +
-		`{"app":"beta","startup":null,"stage":"preprod","hosts":[],"live":false,"mode":"","instances":[],"gaps":[]}]}`
+		`"exclusions":[{"directive":"SecRuleRemoveById 942100","reason":"faux positif"}],"rate_limits":{"default":{"events":300,"window":"1m"}},` +
+		`"dns":[{"host":"alpha.test","type":"A","value":"192.0.2.1","cloudflare":"non","state":"pointe ailleurs","valid":false}],` +
+		`"instances":[{"vm":"waf-1","served":"v2"}],"gaps":["écart"],` +
+		`"details":{"platform":"scalingo","lock":"set","checklist":[{"name":"DNS","status":"failed","detail":"à changer"}],` +
+		`"instances":[{"vm":"waf-1","ip":"192.0.2.7","resource":"waf-alpha","traffic_24h":{"requests":9,"status_403":1,"status_429":0,"status_5xx":0}}],` +
+		`"repo":{"name":"org/alpha","branch":"main","folder":"waf","commit":"abc"},"notes":["note interne"]}},` +
+		`{"app":"beta","startup":null,"stage":"preprod","hosts":[],"live":false,"mode":"","instances":[],"gaps":[],"details":{"platform":"","lock":"unknown"}}],` +
+		`"fleet":{"stages":["prod"],"tasks":[{"name":"audit","checked_at":"2026-12-30T10:00:00Z","gaps":1}],` +
+		`"vms":[{"name":"waf-1","stage":"prod","ip":"192.0.2.7","base":"v2","load_balancer":"192.0.2.9","resources":1,"gaps":[]}],"other_gaps":["écart de VM"],"errors":[]}}`
 	if string(b) != attendu {
 		t.Fatalf("relevé\n%s\nattendu\n%s", b, attendu)
 	}
